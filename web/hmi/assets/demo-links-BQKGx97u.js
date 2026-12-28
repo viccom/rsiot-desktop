@@ -1,0 +1,1 @@
+const o="simulator-console-url";function t(e){if(typeof document>"u")return"";const n=document.querySelector(`meta[name="${e}"]`);return((n==null?void 0:n.content)??"").trim()}function r(){return t(o)}export{r as s};

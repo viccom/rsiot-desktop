@@ -1,0 +1,20 @@
+[package]
+name = "rsiot-desktop-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "rsiot-desktop orchestration core (vendored from simulator-v2 desktop-console-core; see NOTICE.md)"
+
+[[bin]]
+name = "rsiotctl"
+path = "src/bin/rsiotctl.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = "0.32.1"
+toml = "0.8"
+rand = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }

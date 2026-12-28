@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>rs-iot 桌面</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, sans-serif; }
+  #bar { display: flex; gap: 4px; align-items: center; padding: 6px 10px;
+         background: #1f2937; color: #e5e7eb; }
+  #bar .title { font-weight: 600; margin-right: 10px; }
+  #bar button { background: #374151; color: #e5e7eb; border: 0; padding: 6px 14px;
+                border-radius: 6px; cursor: pointer; }
+  #bar button.active { background: #2563eb; }
+  #frame { width: 100%; height: calc(100% - 44px); border: 0; display: block; }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <span class="title">rs-iot 桌面</span>
+    <button data-url="/" class="active">管理台</button>
+    <button data-url="/hmi/">HMI 组态</button>
+    <button data-url="/sim/">协议仿真台</button>
+    <!-- 预留：AI 助手浮层挂点（B 阶段） -->
+  </div>
+  <iframe id="frame" src="/" referrerpolicy="same-origin"></iframe>
+  <script>
+    function show(url, btn) {
+      document.getElementById('frame').src = url;
+      for (const b of document.querySelectorAll('#bar button')) b.classList.remove('active');
+      btn.classList.add('active');
+    }
+    document.querySelectorAll('#bar button').forEach((b) => {
+      b.addEventListener('click', () => show(b.dataset.url, b));
+    });
+  </script>
+</body>
+</html>

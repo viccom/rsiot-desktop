@@ -1,0 +1,1 @@
+function e(e,t){let n=0,r=null;function i(){return n>0&&Date.now()-n<e}return{load:async function(e=!1){if(!e&&i()||r&&(await r.catch(()=>void 0),!e)||!e&&i())return;let a=(async()=>{await t()&&(n=Date.now())})();r=a;try{await a}finally{r===a&&(r=null)}},invalidate:()=>{n=0}}}export{e as t};

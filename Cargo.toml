@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+# rsiot-desktop：核心编排内核（core）、CLI、单口同源 Web 宿主（webapp-host）。
+# Tauri 壳（src-tauri）独立于本 workspace（依赖 GUI 库，构建机可能缺失），
+# 见 src-tauri/Cargo.toml 单独构建。
+members = ["core", "webapp-host"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[profile.dev]
+debug = "line-tables-only"

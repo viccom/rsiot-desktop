@@ -1,0 +1,84 @@
+# rsiot-desktop 唯一配置：编排声明（相对本文件所在目录解析）
+#
+# 三套 Web 前端由单口同源宿主 webapp-host 托管（管理台 / HMI / 仿真器），
+# 壳内 iframe 切换，同源共享登录 cookie 与 SSE。
+
+[app]
+title = "rs-iot 桌面"
+auto_start = true
+auto_open = true
+close_behavior = "keep"     # keep: 关窗不停服务；stop: 关窗停止全部服务
+state_dir = ".rsiot-desktop"
+log_dir = "logs"
+default_profile = "local"
+
+# 核心链（常在）：rs-iot 核心 → webapp-host（单口同源托管三套前端）
+[[services]]
+id = "rsiot"
+name = "rs-iot 核心"
+program = "bin/rs-iot"
+args = ["run", "--config", "data/rs-iot.toml"]
+health = "tcp://127.0.0.1:21000"
+start_timeout_ms = 30_000
+stop_timeout_ms = 8_000
+
+[[services]]
+id = "host"
+name = "Web 宿主（管理台 + HMI + 仿真台）"
+program = "webapp-host.exe"
+args = ["--config", "data/host.toml"]
+depends_on = ["rsiot"]
+health = "http://127.0.0.1:21010/"
+start_timeout_ms = 20_000
+stop_timeout_ms = 5_000
+
+# 可选程序：协议仿真器（默认不启，按需 start simulator 即拉起其 Web 台）
+[[services]]
+id = "simulator"
+name = "协议仿真器"
+program = "bin/simulator"
+args = ["run", "plant.demo.yaml"]
+health = "http://127.0.0.1:21030/"
+required = false
+start_timeout_ms = 30_000
+stop_timeout_ms = 5_000
+
+# --- 单口同源宿主挂载点（webapp-host 读取；本文件可为单一事实源）---
+[host]
+listen = "127.0.0.1:21010"
+rsiot_base = "http://127.0.0.1:21000"        # /api/rsiot/* 与 /api/gw/login 反代目标
+simulator_base = "http://127.0.0.1:21030"    # /api/sim/* 反代目标
+
+[host.mounts]
+admin = "web/admin"    # / 前缀
+hmi = "web/hmi"        # /hmi 前缀（资源本就 /hmi/assets|models）
+sim = "web/sim"        # /sim 前缀（资源 /sim/assets）
+shell = "webapp-host/shell"   # 外壳页（导航 + iframe）
+
+# --- 外壳导航入口（webapp-host 渲染到外壳页顶栏）---
+[[web_entries]]
+id = "admin"
+title = "管理台"
+url = "http://127.0.0.1:21010/"
+service = "host"
+default = true
+
+[[web_entries]]
+id = "hmi"
+title = "HMI 组态"
+url = "http://127.0.0.1:21010/hmi/"
+service = "host"
+
+[[web_entries]]
+id = "simulator"
+title = "协议仿真台"
+url = "http://127.0.0.1:21010/sim/"
+service = "simulator"
+
+# --- profile：本地/远程核心切换 ---
+[profile.local]
+rsiot_base = "http://127.0.0.1:21000"
+
+[profile.remote]
+# 远端核心：核心链不启动，宿主 /api/rsiot 直接反代到此处（示例地址，按现场改）
+rsiot_base = "http://10.0.0.1:20000"

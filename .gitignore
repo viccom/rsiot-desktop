@@ -1,0 +1,6 @@
+/target
+/data
+/logs
+/src-tauri/gen
+/src-tauri/target
+**/node_modules

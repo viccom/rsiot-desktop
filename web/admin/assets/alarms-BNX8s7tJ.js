@@ -1,0 +1,1 @@
+import{f as e}from"./index-AF54Y9io.js";var t=(t={})=>e(`/alarms`,{query:t}),n=t=>e(`/alarms/ack`,{method:`POST`,body:{keys:t}}),r=t=>e(`/alarms`,{method:`DELETE`,query:{key:t}});export{r as n,t as r,n as t};

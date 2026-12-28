@@ -1,0 +1,22 @@
+# NOTICE — third-party / vendored code
+
+## desktop-console-core (vendored)
+
+`core/` is vendored from `simulator-v2/apps/desktop-console/core`
+(commit referenced in that repo; decisions D120/D121/D126, 2026-12).
+Upstream license: `MIT OR Apache-2.0` (see `simulator-v2/Cargo.toml`).
+
+Local changes: crate renamed `desktop-console-core` -> `rsiot-desktop-core`,
+CLI `consolectl` -> `rsiotctl`, config env `DESKTOP_CONSOLE_CONFIG` ->
+`RSIOT_DESKTOP_CONFIG`, plus rs-iot specific extensions (service catalog,
+first-run config generation, profiles). Original file headers are kept.
+
+## frontend dist (copied for desktop customization)
+
+`web/admin` (frontend-v2), `web/hmi` (hmi-studio-v2), `web/sim` (simulator-v2
+console) are copies of the respective repositories' build output, customized
+for the desktop single-origin host (prefix rebase). Refresh them with
+`packaging/sync-web.sh` (snapshot 2026-12-29: rs-iot `55eecd2`,
+hmi-studio-v2 `30091c6`, simulator-v2 `b22a830`). See each upstream repo for
+its license (rs-iot / frontend-v2: MIT; hmi-studio-v2 embeds hmi-core,
+LGPL-3.0-only; simulator-v2: MIT OR Apache-2.0).
