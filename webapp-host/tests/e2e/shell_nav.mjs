@@ -113,6 +113,42 @@ try {
   await page.locator('#entries button', { hasText: '管理台' }).click()
   await page.waitForTimeout(400)
   ok((await page.locator('#frame').getAttribute('src')) === '/', 'switching tab still works after deep link')
+  // ⑧ 「停止全部」含 Web 宿主，走宿主自己的 POST /__ctl/stop（纯 HTTP，本机可验）。
+  //   宿主一停本页就断，所以页面必须**先**切到终态说明再发请求，且之后**不再**轮询任何接口
+  //   （上一版用 Tauri IPC + 跳转，真机上 IPC 被拒 → 回落 HTTP → 宿主死 → 页面变僵尸，
+  //   用户看到「既不能启动也不能停止」）。
+  {
+    const page = await browser.newPage()
+    await page.addInitScript(() => {
+      // 模拟真机：远程页面上 Tauri IPC 对自定义命令不可用（抛错）——停止必须不依赖它
+      window.__TAURI__ = { core: { invoke: async () => { throw new Error('command not allowed on origin') } }, event: { listen: async () => () => {} } }
+    })
+    const httpCtl = []
+    await page.route('**/__ctl/**', (route) => {
+      const u = new URL(route.request().url())
+      httpCtl.push(u.pathname + ':' + route.request().method())
+      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'keep', auto_start: false, auto_open: false, profiles: [], profile: 'local', profile_remote: false, rsiot_base: 'http://127.0.0.1:21000', web_entries: [{ id: 'admin', title: '管理台', url: '/', service: 'host', default: true }] }) })
+      if (u.pathname.endsWith('/status')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ services: [{ id: 'host', name: 'Web 宿主', alive: true, healthy: true, required: true, skipped: false }] }) })
+      // 宿主收到 stop 后会先停别人再停自己：对页面来说后续任何请求都该是连接失败
+      if (u.pathname.endsWith('/stop')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'accepted' }) })
+      return route.abort('connectionrefused')
+    })
+    await page.goto(base + '/__shell', { waitUntil: 'domcontentloaded' })
+    await page.waitForTimeout(400)
+    httpCtl.length = 0 // 只看点「停止」之后发生的请求
+    await page.click('#toggle-services')
+    await page.click('#stop')
+    await page.waitForTimeout(1500)
+    const calls = httpCtl.slice()
+    const body = await page.evaluate(() => document.body.innerText)
+    ok(calls.includes('/__ctl/stop:POST'), `点「停止全部」→ POST /__ctl/stop（实际：${calls.join(',') || '无'}）`)
+    ok(!calls.some((c) => c.includes('/__ctl/task') || c.includes('/__ctl/status')), `停完不再轮询宿主（宿主已死，轮询只会刷错）（实际：${calls.join(',') || '无'}）`)
+    ok(body.includes('正在停止全部后台服务'), `页面切到终态说明（实际：${body.replace(/\s+/g, ' ').slice(0, 60)}…）`)
+    ok(body.includes('重新打开 rsiot-desktop.exe'), '终态说明写清重启方式')
+    ok(!body.includes('启动核心链'), '终态不再残留任何可点的启停控件')
+    await page.close()
+  }
+
 } finally {
   await browser.close()
   server.close()

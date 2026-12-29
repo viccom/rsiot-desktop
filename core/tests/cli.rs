@@ -112,6 +112,9 @@ fn status_json_exposes_the_ui_contract() {
             "managed",
             "log",
             "log_tail",
+            // 引导页据 required 决定「进外壳前必须就绪」的服务集合；缺这个字段时
+            // bootstrap.js 会把可选程序也当门槛 → 裁剪包（required=false）永久卡在引导页。
+            "required",
         ] {
             assert!(item.get(key).is_some(), "status item 缺字段 {key}: {item}");
         }

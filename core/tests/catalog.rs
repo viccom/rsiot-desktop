@@ -204,7 +204,14 @@ fn packaging_console_declares_templates_for_every_service() {
     let by = |id: &str| config.services.iter().find(|s| s.id == id).unwrap();
     assert_eq!(by("rsiot").program, "bin/rs-iot");
     assert_eq!(by("host").program, "webapp-host.exe");
-    assert_eq!(by("host").depends_on, vec!["rsiot".to_string()]);
+    // 宿主依赖整条链（数据源 + 核心）：引导页以「必需服务全绿」为放行门槛，
+    // 进外壳时 /api/rsiot 与 /api/sim 两个反代目标必须都已在线。
+    assert_eq!(
+        by("host").depends_on,
+        vec!["simulator".to_string(), "rsiot".to_string()]
+    );
+    // 仿真器不带 depends_on —— 它是链首（数据源），核心起来时从站须已在监听。
+    assert!(by("simulator").depends_on.is_empty());
     // 仿真器默认随核心链启动（九屏演示数据源）；按需在 console.toml 改回 false 手动拉起。
     assert_eq!(by("simulator").required, Some(true));
     assert!(config.catalog.contains_key("rsiot"));

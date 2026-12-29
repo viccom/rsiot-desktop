@@ -17,6 +17,10 @@ first_run = true
 # 演示便携包：固定管理员口令 admin/admin（不生成随机口令、无 credentials.json、无首启弹框）；
 # start 会确保核心 admin 口令等于它，演示工程播种用它登录。
 admin_password = "admin"
+# 九屏演示工程是这个包的「数据」：播种失败就必须让 start 失败并在引导页显示原因，
+# 不能放行进一个「页面能开但取不到数」的空工程（2026-12-29 实测的一类根因）。
+# 通用编排形态（无 seed/）保持缺省 false，不因缺种子而起不来。
+seed_required = true
 
 # --- 服务目录（D9）：随包内置模板，实例只写 id/name 与覆盖项 ---
 [catalog.rsiot]
@@ -46,7 +50,19 @@ required = true
 start_timeout_ms = 30_000
 stop_timeout_ms = 5_000
 
-# 核心链（常在）：rs-iot 核心 → webapp-host（单口同源托管三套前端）
+# 启动顺序 = 数据源 → 核心 → 宿主（2026-12-29 实测修正）：
+# 1) 仿真器必须先于 rs-iot。核心启动即 auto_start 采集实例，`demo-iec104` 连的是仿真器的
+#    24104 从站；从站未监听时该实例首拍就 `ConnectionRefused → Failed`，页面按 IEC104 画面
+#    取数为空，只能等播种阶段的 `/startinst` 兜回（多一次失败窗口，且失败被静默）。
+# 2) 宿主排在最后并依赖前两者。引导页以「全部 required 服务健康」为进入外壳的门槛，把整条链
+#    挂在宿主之前，进入外壳时三套前端与两个反代目标都已就绪，不会再出现「页面能打开、接口 502」。
+# 演示工程（模型/设备/实例/九屏画面）由 seed/ninescreen 在核心就绪后经 rsiotctl 自动灌进
+# 核心（只补缺不覆盖；手动重跑：rsiotctl demo）。
+[[services]]
+id = "simulator"
+name = "协议仿真器"
+template = "simulator"
+
 [[services]]
 id = "rsiot"
 name = "rs-iot 核心"
@@ -56,15 +72,7 @@ template = "rsiot"
 id = "host"
 name = "Web 宿主（管理台 + HMI + 仿真台）"
 template = "host"
-depends_on = ["rsiot"]
-
-# 协议仿真器：随包 plant.demo.yaml（九屏因果模型）启动；Web 台经外壳「协议仿真台」入口打开。
-# 演示工程（模型/设备/实例/九屏画面）由 seed/ninescreen 在首启时经 rsiotctl 自动灌进核心（只补缺不覆盖；
-# 手动重跑：rsiotctl demo）。
-[[services]]
-id = "simulator"
-name = "协议仿真器"
-template = "simulator"
+depends_on = ["simulator", "rsiot"]
 
 # --- 单口同源宿主挂载点（webapp-host 读取；本文件可为单一事实源）---
 [host]

@@ -67,6 +67,13 @@ pub struct AppConfig {
     /// 演示工程播种用它登录。留空 = 原随机口令流程。
     #[serde(default)]
     pub admin_password: Option<String>,
+    /// 演示工程播种（`seed/*/manifest.json`）是否为**必需**步骤。
+    /// 缺省 false = 原行为：播种失败只告警，不影响核心链启动与退出码（通用编排形态本就没有
+    /// 种子，不该因此起不来）。rs-iot 演示便携包设 true：九屏画面/设备/实例就是这个包的
+    /// 「工程数据」，静默失败会让用户看到「页面能开但取不到数」，因此必须让 `start` 以失败
+    /// 收尾，把原因显示在引导页/CLI 退出码上。
+    #[serde(default)]
+    pub seed_required: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -279,6 +286,9 @@ pub struct ServiceStatus {
     pub log_tail: Vec<String>,
     /// 当前 profile 下被跳过（D6）：不启动、视为未运行。
     pub skipped: bool,
+    /// 是否属于核心链（`required !== false`，D14）。引导页据此决定「进外壳前必须就绪」
+    /// 的服务集合：可选程序（如手工裁剪的 simulator）不随 start 拉起，不能把它们当门槛。
+    pub required: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1722,12 +1732,21 @@ pub fn start_services(
         }
     }
     // 演示工程播种（D-DEMO）：包内 seed/*/manifest.json → 回环核心（在口令就位之后）。
-    // 只补缺不覆盖；任何失败只告警，不影响核心链启动与退出码。
     // 远端核心不播（远端有它自己的工程；且本机凭据对远端无意义）。
+    // 只补缺不覆盖。失败处置由 [app] seed_required 决定：缺省只告警（通用编排形态无种子，
+    // 不该因此起不来）；演示便携包设 true → 以 Err 收尾，让引导页/CLI 显式报错，
+    // 而不是放行进一个「页面能开但取不到数」的空工程（2026-12-29 实测的一类根因）。
     if let Some(data_dir) = &data_dir {
         let base = effective_rsiot_base(&config, profile.as_deref());
         if first_run::is_loopback_base(&base) {
-            seed_demo_projects(config_path, &config, data_dir, &base, progress);
+            seed_demo_projects(
+                config_path,
+                &config,
+                data_dir,
+                &base,
+                config.app.seed_required.unwrap_or(false),
+                progress,
+            )?;
         }
     }
     Ok(())
@@ -1745,28 +1764,47 @@ pub fn demo_credentials(
     first_run::seed_credentials(data_dir)
 }
 
-/// 对 `seed/*/manifest.json` 逐个播种（`start` 自动路径）；凭据不可用 → 一行提示后跳过。
+/// 对 `seed/*/manifest.json` 逐个播种（`start` 自动路径）。
+///
+/// `required = false`（缺省）：任何失败只发一行告警进度并返回 Ok —— 与旧行为一致。
+/// `required = true`：装载失败 / 凭据不可用 / 播种未完成都汇总成 Err 返回，由调用方
+/// （`start_services`）以失败收尾。凭据不可用与「无种子」都算失败：演示包要么完整可用，
+/// 要么明确报错，不能静默进空工程。
 fn seed_demo_projects(
     config_path: &Path,
     config: &LauncherConfig,
     data_dir: &Path,
     base: &str,
+    required: bool,
     progress: &mut dyn FnMut(Progress),
-) {
+) -> Result<(), String> {
     let seeds = provision::seed_dirs(config_path);
     if seeds.is_empty() {
-        return;
+        return if required {
+            Err("演示工程播种失败：包内未发现种子（seed/*/manifest.json）".to_string())
+        } else {
+            Ok(())
+        };
     }
     let credentials = match demo_credentials(config, data_dir) {
         Ok(Some(credentials)) => credentials,
         Ok(None) => {
+            let message = "无可用核心凭据（credentials.json 已删或口令已手改）；可设 RSIOT_DEMO_PASS 后运行 rsiotctl demo";
             emit(
                 progress,
                 "demo",
-                "跳过演示工程播种：无可用核心凭据（credentials.json 已删或口令已手改）；可设 RSIOT_DEMO_PASS 后运行 rsiotctl demo",
+                if required {
+                    format!("演示工程播种失败：{message}")
+                } else {
+                    format!("跳过演示工程播种：{message}")
+                },
                 false,
             );
-            return;
+            return if required {
+                Err(message.to_string())
+            } else {
+                Ok(())
+            };
         }
         Err(error) => {
             emit(
@@ -1775,18 +1813,24 @@ fn seed_demo_projects(
                 format!("跳过演示工程播种（读取凭据失败）：{error}"),
                 false,
             );
-            return;
+            return if required {
+                Err(format!("读取核心凭据失败：{error}"))
+            } else {
+                Ok(())
+            };
         }
     };
     let (username, password) = credentials;
+    let mut failures: Vec<String> = Vec::new();
     for dir in seeds {
         let seed = match provision::load_seed(&dir) {
             Ok(seed) => seed,
             Err(error) => {
+                failures.push(format!("{} 装载失败：{error}", dir.display()));
                 emit(
                     progress,
                     "demo",
-                    format!("演示工程 {} 装载失败（非致命）：{error}", dir.display()),
+                    format!("演示工程 {} 装载失败：{error}", dir.display()),
                     false,
                 );
                 continue;
@@ -1795,22 +1839,38 @@ fn seed_demo_projects(
         let name = seed.manifest.name.clone();
         let mut forward = |line: String| emit(progress, "demo", format!("{name}：{line}"), false);
         match provision::provision(base, &username, &password, &seed, &mut forward) {
-            Ok(report) => emit(
-                progress,
-                "demo",
-                format!("演示工程 {name}：{}", report.summary()),
-                false,
-            ),
-            Err(error) => emit(
-                progress,
-                "demo",
-                format!(
-                    "演示工程 {name} 播种未完成（非致命）：{error}；核心就绪后可运行 rsiotctl demo 重试"
-                ),
-                false,
-            ),
+            Ok(report) => {
+                emit(
+                    progress,
+                    "demo",
+                    format!("演示工程 {name}：{}", report.summary()),
+                    false,
+                );
+                // 幂等播种「部分失败」也算没播完：报告里带 errors（画面 413、实例启动失败等）。
+                if !report.ok() {
+                    failures.push(format!("{name} 播种未完成：{}", report.errors.join("；")));
+                }
+            }
+            Err(error) => {
+                failures.push(format!("{name} 播种未完成：{error}"));
+                emit(
+                    progress,
+                    "demo",
+                    format!(
+                        "演示工程 {name} 播种未完成：{error}；核心就绪后可运行 rsiotctl demo 重试"
+                    ),
+                    false,
+                );
+            }
         }
     }
+    if required && !failures.is_empty() {
+        return Err(format!(
+            "演示工程播种失败：{}；核心就绪后可运行 rsiotctl demo 重试",
+            failures.join(" / ")
+        ));
+    }
+    Ok(())
 }
 
 fn terminate(service: &ServiceConfig, state: &ServiceState) -> Result<(), String> {
@@ -2040,6 +2100,8 @@ pub fn system_status(config_path: &Path) -> Result<Vec<ServiceStatus>, String> {
             log: log.display().to_string(),
             log_tail: log_tail(&log, 12),
             skipped: is_skipped,
+            // 与 `required_ids`（start 的核心链集合）同一判定，避免两处语义漂移。
+            required: service.required != Some(false),
         });
     }
     Ok(out)

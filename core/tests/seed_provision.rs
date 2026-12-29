@@ -196,6 +196,8 @@ fn start_seeds_nine_screen_project_and_data_flows_from_simulator() {
     }
 
     // 与便携包同构：console.toml + plant.demo.yaml + scripts/*.lua + seed/ninescreen/
+    // 服务顺序同样必须与包一致（simulator → rsiot）：本测试是包配置的**唯一**真栈镜像，
+    // 顺序写回旧的 rsiot→simulator 就会让「包已改、测试还测旧拓扑」的漂移重演。
     let dir = temp_dir("pkg");
     fs::write(dir.join("portable.marker"), b"").unwrap();
     fs::copy(&plant, dir.join("plant.demo.yaml")).unwrap();
@@ -219,15 +221,7 @@ title = "rsiot-desktop 九屏演示 e2e"
 first_run = true
 auto_start = false
 admin_password = "admin"
-
-[[services]]
-id = "rsiot"
-name = "rs-iot 核心"
-program = "{rsiot}"
-args = ["run", "--config", "{{data_dir}}/rs-iot.toml"]
-health = "tcp://127.0.0.1:{core_port}"
-start_timeout_ms = 60_000
-stop_timeout_ms = 10_000
+seed_required = true
 
 [[services]]
 id = "simulator"
@@ -237,6 +231,15 @@ args = ["run", "plant.demo.yaml"]
 health = "http://127.0.0.1:21030/"
 start_timeout_ms = 60_000
 stop_timeout_ms = 8_000
+
+[[services]]
+id = "rsiot"
+name = "rs-iot 核心"
+program = "{rsiot}"
+args = ["run", "--config", "{{data_dir}}/rs-iot.toml"]
+health = "tcp://127.0.0.1:{core_port}"
+start_timeout_ms = 60_000
+stop_timeout_ms = 10_000
 
 [host]
 listen = "127.0.0.1:21010"

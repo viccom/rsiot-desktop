@@ -101,14 +101,35 @@
       }).catch(function (e) { showError(String(e)); });
     }, 900);
   }
-  function begin(kind) {
-    clearError(); $('services').hidden = false; $('progress').hidden = false;
-    $('pstep').textContent = kind === 'stop' ? '停止中' : '启动中';
-    $('pmsg').className = 'pmsg'; $('pmsg').textContent = '';
-    api('/' + kind, { method: 'POST' }).then(poll).catch(function (e) {
-      $('pstep').textContent = '失败'; $('pmsg').className = 'pmsg err'; $('pmsg').textContent = String(e);
-    });
+  // 「停止全部」含 Web 宿主：宿主一停，本页（正是它用 HTTP 提供的）就断。所以**先把界面切到
+  // 终态说明，再发停止请求**——不能像 start 那样轮询 /__ctl/task，那个进程马上就没了；更不能
+  // 留着一个所有按钮都 connection refused 的僵尸页面（上一版真机实测：用户看到「既不能启动
+  // 也不能停止」）。重新启动的契约：关闭窗口 → 重开 rsiot-desktop.exe → 内嵌引导页自动拉起整链。
+  // 不走 Tauri IPC：远程页面能否 invoke 自定义命令在本机无法验证，纯 HTTP 路径才是测过的。
+  function stopAll() {
+    document.body.innerHTML =
+      '<div style="display:grid;place-items:center;height:100vh;margin:0;font:14px/1.7 system-ui,Segoe UI,Microsoft YaHei,sans-serif;background:#0f141a;color:#e6edf3;text-align:center">' +
+        '<div>' +
+          '<div style="font-size:18px;font-weight:600;margin-bottom:10px">正在停止全部后台服务…</div>' +
+          '<div style="color:#9fb0c0">包含 Web 宿主——本页面随后会断开，这是预期行为，不是故障。</div>' +
+          '<div style="color:#9fb0c0;margin-top:14px">要重新启动：关闭本窗口，再重新打开 rsiot-desktop.exe；<br>启动页会自动拉起全部服务并回到管理台。</div>' +
+          '<div style="color:#9fb0c0;margin-top:14px;font-size:12px">命令行等价：rsiotctl stop ／ rsiotctl start</div>' +
+        '</div>' +
+      '</div>';
+    api('/stop', { method: 'POST' }).catch(function () { /* 宿主已停，连接被拒是预期 */ });
   }
+
+  function begin(kind) {
+    if (kind === 'stop') return stopAll();
+    clearError(); $('services').hidden = false; $('progress').hidden = false;
+    $('pstep').textContent = '启动中';
+    $('pmsg').className = 'pmsg'; $('pmsg').textContent = '';
+    api('/start', { method: 'POST' }).then(poll).catch(showFatal);
+  }
+  function showFatal(e) {
+    $('pstep').textContent = '失败'; $('pmsg').className = 'pmsg err'; $('pmsg').textContent = String(e);
+  }
+
   function showCredentials(cred) {
     if (!cred) return;
     $('cred-user').textContent = cred.username; $('cred-pass').textContent = cred.password;
@@ -158,7 +179,7 @@
     snapshot = data;
     $('title').textContent = data.title || 'rs-iot 桌面';
     $('sub').textContent = data.config_path;
-    $('close-note').textContent = data.close_behavior === 'stop' ? '关闭本窗口会停止全部后台服务。' : '关闭本窗口不会停止服务（后台常驻）；停止请点「停止全部」。';
+    $('close-note').textContent = data.close_behavior === 'stop' ? '关闭本窗口会停止全部后台服务。' : '关闭本窗口不会停止服务（后台常驻）；要全停用「停止全部」（含 Web 宿主，之后窗口停在引导页，可随时再启动）。';
     renderEntries(); renderProfileSelect(); refreshStatus();
     if (data.credentials) showCredentials(data.credentials);
     // `?booted=1`：顶层窗口由内嵌引导页（bootstrap）在拉起核心链并等宿主健康后导航而来，

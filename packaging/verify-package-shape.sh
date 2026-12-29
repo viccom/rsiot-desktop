@@ -57,9 +57,19 @@ check_content() {
   else echo "FAIL $art 与源码 $src 不一致（交付字节 ≠ 源码字节）" >&2; fail=1; fi
 }
 
-check_content "shell/app.js" "$ROOT/webapp-host/assets/shell/app.js" "外壳页 app.js"
-check_content "shell/index.html" "$ROOT/webapp-host/assets/shell/index.html" "外壳页 index.html"
+# 逐文件核对包内 shell/ == 源码 assets/shell/：这些字节既被复制进包（宿主运行时直读），
+# 又被 Tauri 按 frontendDist 嵌进壳 exe。只点名两三个文件会漏（曾漏 bootstrap.js ——
+# 冷启动引导逻辑就在里面，改了源码却发旧字节，本机门禁照样全绿）。列目录，不写死清单。
+for asset in "$ROOT"/webapp-host/assets/shell/*; do
+  name="$(basename "$asset")"
+  [[ -f "$asset" ]] || continue
+  check_content "shell/$name" "$asset" "外壳资产 $name"
+done
 check_marker "rsiotctl$EXT" "admin_password" "core admin_password 字段"
+check_marker "rsiotctl$EXT" "seed_required" "core seed_required 字段"
+# 壳同样内嵌 core：旧壳遇到新 console.toml 的未知字段会直接解析失败（2026-12-29 事故 #4
+# 就是这个形态：包内壳复用 09:41 旧构建 → 拒绝 admin_password）。所以壳 exe 也要带这个标记。
+check_marker "rsiot-desktop$EXT" "seed_required" "壳内嵌 core seed_required 字段"
 check_marker "bin/rs-iot$EXT" "iec104Client" "rs-iot iec104 插件（全采集档才编入）"
 grep -q "hmi-nine-screen-demo" "$PKG/plant.demo.yaml" && echo "ok   plant.demo.yaml ← 九屏" || { echo "FAIL plant.demo.yaml 非九屏" >&2; fail=1; }
 [[ -f "$PKG/seed/ninescreen/manifest.json" ]] && echo "ok   seed/ninescreen/manifest.json" || { echo "FAIL 缺种子" >&2; fail=1; }
