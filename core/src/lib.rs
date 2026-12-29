@@ -444,7 +444,8 @@ fn default_shell_labels(close_behavior: CloseBehavior) -> BTreeMap<String, Strin
     labels
 }
 
-fn shell_view(config: &LauncherConfig) -> ShellView {
+/// 解析 `[shell]` 开关与 `[shell.labels]` 文案（合并缺省值；外壳页与托盘共用）。
+pub fn shell_view(config: &LauncherConfig) -> ShellView {
     let shell = &config.shell;
     let mut labels = default_shell_labels(config.app.close_behavior);
     for (key, value) in &shell.labels {
