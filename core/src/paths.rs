@@ -157,6 +157,9 @@ pub fn log_dir(config_path: &Path, config: &LauncherConfig) -> PathBuf {
 /// 是否需要解析/创建数据目录（惰性：最小通用配置不强制触碰用户目录）：
 /// 显式 `[app].data_dir` / `portable.marker` / 服务 args 或 env 使用 `{data_dir}` / 存在钩子。
 pub fn needs_data_dir(config_path: &Path, config: &LauncherConfig) -> bool {
+    if !config.hooks.is_empty() {
+        return true;
+    }
     if config
         .app
         .data_dir

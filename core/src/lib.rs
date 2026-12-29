@@ -6,6 +6,7 @@
 
 pub mod credentials;
 pub mod first_run;
+pub mod hooks;
 pub mod loopback_http;
 pub mod net;
 pub mod paths;
@@ -297,6 +298,9 @@ pub struct LauncherConfig {
     pub catalog: BTreeMap<String, CatalogEntry>,
     #[serde(default)]
     pub services: Vec<ServiceConfig>,
+    /// 生命周期钩子（`[[hooks]]`）：外部命令，pre/post start/stop 时执行。
+    #[serde(default)]
+    pub hooks: Vec<hooks::HookConfig>,
     #[serde(default)]
     pub web_entries: Vec<WebEntryConfig>,
     /// 单口同源宿主配置（webapp-host 读取）。
@@ -312,6 +316,9 @@ pub struct LauncherConfig {
     /// DMP 目录源与投影）。演示便携包用它让云端市场（Hub/DMP）开箱可用。
     #[serde(default)]
     pub rsiot: RsiotPassthrough,
+    /// `[vars]`：对 core 不透明的扩展配置表；原样进入钩子上下文 JSON，取代旧 `[rsiot]` 透传段。
+    #[serde(default)]
+    pub vars: toml::Table,
 }
 
 /// `[rsiot]` 透传段（见 [`LauncherConfig::rsiot`]）。全 `Option`：缺省不写。
@@ -882,6 +889,20 @@ pub fn validate_config(config: &LauncherConfig) -> Result<(), String> {
     }
     let _ = topo_order(config)?;
 
+    let mut hook_ids = BTreeSet::new();
+    for hook in &config.hooks {
+        validate_id("hook", &hook.id)?;
+        if !hook_ids.insert(hook.id.clone()) {
+            return Err(format!("hook id 重复：{}", hook.id));
+        }
+        if hook.program.trim().is_empty() {
+            return Err(format!("hook {} 的 program 不能为空", hook.id));
+        }
+        if hook.timeout_ms == Some(0) {
+            return Err(format!("hook {} 的 timeout_ms 必须大于 0", hook.id));
+        }
+    }
+
     for (name, profile) in &config.profile {
         validate_id("profile", name)?;
         if let Some(base) = profile
@@ -1159,7 +1180,7 @@ fn absolute_existing(path: &Path) -> Result<PathBuf, String> {
         .map_err(|error| format!("解析配置文件路径 {} 失败：{error}", path.display()))
 }
 
-fn config_dir(config_path: &Path) -> PathBuf {
+pub(crate) fn config_dir(config_path: &Path) -> PathBuf {
     config_path
         .parent()
         .map(Path::to_path_buf)
@@ -1210,7 +1231,13 @@ fn service_cwd(config_path: &Path, service: &ServiceConfig) -> PathBuf {
 }
 
 fn service_program(config_path: &Path, service: &ServiceConfig) -> PathBuf {
-    let raw = service.program.trim();
+    resolve_program(config_path, &service.program)
+}
+
+/// 程序解析（服务与钩子共用）：路径形态相对配置目录；裸名先查配置目录（含跨平台
+/// `.exe` 互补），否则交给 PATH。
+pub(crate) fn resolve_program(config_path: &Path, raw: &str) -> PathBuf {
+    let raw = raw.trim();
     let looks_like_path = raw.starts_with('.')
         || raw.starts_with('/')
         || raw.starts_with('\\')
@@ -1890,6 +1917,29 @@ fn terminate_process_direct(pid: u32) -> bool {
         CloseHandle(handle);
     }
     terminated
+}
+
+/// 终止整棵进程树（钩子超时用）：Windows `taskkill /T /F`（回退直接 kill）；Unix 先 TERM。
+pub(crate) fn kill_pid_tree(pid: u32) {
+    #[cfg(windows)]
+    {
+        if !run_taskkill(pid, true) {
+            let _ = run_taskkill(pid, false);
+            let _ = terminate_process_direct(pid);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let mut system = System::new();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[Pid::from_u32(pid)]),
+            true,
+            ProcessRefreshKind::new(),
+        );
+        if let Some(process) = system.process(Pid::from_u32(pid)) {
+            let _ = process.kill_with(Signal::Term);
+        }
+    }
 }
 
 fn wait_healthy(
