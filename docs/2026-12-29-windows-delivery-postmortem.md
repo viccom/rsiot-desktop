@@ -357,3 +357,12 @@ connection refused。用户面对一个看起来正常、实际全死的界面�
   壳若被硬杀会留「幽灵图标」直到鼠标划过；`app.exit(0)` 走正常退出路径应会清理，需真机确认）。
 - 隐藏到托盘后再次双击 exe → 窗口回来（单实例回调）。
 - 托盘 tooltip / 菜单中文显示（muda 走 Win32 Unicode，未验）。
+
+### 11.5 结果
+
+- 5 轮复测 **10/10、问题数 0**（每轮冷启动 rc=0、三服务健康、7/7 设备 5s 内新鲜数据、9 画面、IEC104 数据龄
+  0.7–1.1s；面板 `POST /__ctl/stop` 后 host=(True,True) rsiot/sim=(False,False)，再 start 整链回来）。
+- Windows 包（全采集档 simulator、DMP token 注入）：门禁 **23 ok / 0 FAIL**；zip 36M `unzip -t` 无错；
+  包内 `console.toml` `close_behavior = "tray"`；壳字节 = 构建产物。交付
+  `dist/rsiot-desktop/20261229-c0cee5c-tray-exit/`，旧版 `…-b3bfd48-resident-console` 已按约定删除。
+- 本版真机待验清单见 11.4；上一版（b3bfd48）的「停止全部 / 关窗全停」已由用户真机验收通过并推送 GitHub。
