@@ -104,7 +104,9 @@
 
   function boot() {
     invoke('snapshot').then(function (snap) {
-      if (snap && snap.title) $('title').textContent = snap.title;
+      var labels = (snap && snap.shell && snap.shell.labels) || {};
+      if (snap && snap.title) { $('title').textContent = snap.title; document.title = snap.title; }
+      $('retry').textContent = labels.start || '启动服务';
       // auto_start：无条件走 start（幂等附着 + 补起缺失 + 完成播种），全绿后再进外壳。
       if (snap && snap.auto_start) return startServices();
       // 不自启：只有后端本来就全绿才放行，否则停在引导页等用户点按钮。

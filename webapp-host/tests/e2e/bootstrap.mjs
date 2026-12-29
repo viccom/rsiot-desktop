@@ -244,7 +244,7 @@ try {
     await page3.route('**/__ctl/**', (route) => {
       const u = new URL(route.request().url())
       ctlCalls.push(u.pathname)
-      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'keep', auto_start: true, auto_open: false, profiles: [], profile: 'local', profile_remote: false, rsiot_base: 'http://127.0.0.1:21000', web_entries: [] }) })
+      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'keep', auto_start: true, auto_open: false, profiles: [], profile: 'local', profile_remote: false, upstreams: { core: 'http://127.0.0.1:21000' }, web_entries: [], shell: { show_title: true, show_nav: true, show_profile: true, show_services: true, show_exit: true, labels: { start: '启动服务' } } }) })
       if (u.pathname.endsWith('/status')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ services: [] }) })
       if (u.pathname.endsWith('/task')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ running: false }) })
       return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })

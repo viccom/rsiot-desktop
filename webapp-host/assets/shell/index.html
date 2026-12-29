@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>rs-iot 桌面</title>
+<title>Desktop Console</title>
 <link rel="stylesheet" href="/__shell/app.css">
 </head>
 <body>
   <header id="bar">
-    <span class="title" id="title">rs-iot 桌面</span>
+    <span class="title" id="title">Desktop Console</span>
     <nav id="entries" class="entries" aria-label="Web 入口"></nav>
     <span class="spacer"></span>
     <label class="profile-wrap" id="profile-wrap" hidden>核心
@@ -21,7 +21,7 @@
   <div class="err-banner" id="error" role="alert" hidden></div>
 
   <main id="stage">
-    <iframe id="frame" referrerpolicy="same-origin" title="rs-iot Web"></iframe>
+    <iframe id="frame" referrerpolicy="same-origin" title="Web 内容"></iframe>
     <div class="placeholder" id="placeholder">正在启动后台服务…</div>
   </main>
 
@@ -29,9 +29,9 @@
     <div class="panel">
       <h2>后台服务 <span class="hint" id="sub"></span><button class="close" id="close-services" title="关闭面板（Esc）" aria-label="关闭后台服务面板">×</button></h2>
       <div class="toolbar">
-        <button class="primary" id="start">启动核心链</button>
+        <button class="primary" id="start">启动服务</button>
         <button id="refresh">刷新</button>
-        <button class="danger" id="stop" title="只停 rs-iot 核心、仿真器；Web 宿主常驻">停止全部</button>
+        <button class="danger" id="stop" title="只停后台服务；Web 宿主常驻">停止全部</button>
         <button class="danger" id="exit" title="停止全部后台服务（含 Web 宿主）并关闭桌面程序">完全退出</button>
       </div>
       <div class="progress" id="progress" hidden>
@@ -45,9 +45,8 @@
 
   <div class="modal" id="cred-modal" hidden>
     <div class="modal-card">
-      <h2>首次启动：管理员初始口令</h2>
-      <p>核心配置已在本机生成（强随机 JWT 密钥、仅监听回环地址）。请保存下面的口令，
-        登录管理台后尽快修改；勾选确认后凭据文件将从磁盘删除。</p>
+      <h2>首次启动：初始凭据</h2>
+      <p>请保存下面的凭据，登录后尽快修改；勾选确认后凭据文件将从磁盘删除。</p>
       <div class="cred-row"><span>用户名</span><code id="cred-user">admin</code></div>
       <div class="cred-row"><span>口令</span><code id="cred-pass"></code><button id="cred-copy">复制</button></div>
       <label class="check"><input type="checkbox" id="cred-done"> 我已在管理台修改管理员密码</label>

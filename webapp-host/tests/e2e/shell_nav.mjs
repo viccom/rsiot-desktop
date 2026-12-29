@@ -37,6 +37,14 @@ if (!chromium) {
   process.exit(0)
 }
 
+const SHELL_VIEW = {
+  show_title: true, show_nav: true, show_profile: true, show_services: true, show_exit: true,
+  labels: {
+    services: '服务', start: '启动服务', stop: '停止全部', exit: '完全退出', refresh: '刷新',
+    close_note: '「停止全部」只停后台服务；Web 宿主是常驻控制台，不在此列表、也不参与停止。关闭本窗口会停止全部后台服务并退出。关闭窗口 = 最小化到托盘（后台继续运行）；右键「完全退出」或面板「完全退出」才停止全部并退出。',
+  },
+}
+
 const here = dirname(fileURLToPath(import.meta.url))
 const shellDir = join(here, '..', '..', 'assets', 'shell')
 const indexHtml = readFileSync(join(shellDir, 'index.html'))
@@ -54,7 +62,7 @@ const server = createServer((req, res) => {
     return json(res, {
       title: 'test', config_path: '/tmp/console.toml', close_behavior: 'keep',
       auto_start: false, auto_open: true, profiles: [], profile: 'local',
-      profile_remote: false, rsiot_base: 'http://127.0.0.1:21000',
+      profile_remote: false, upstreams: { core: 'http://127.0.0.1:21000' }, shell: SHELL_VIEW,
       web_entries: [
         { id: 'admin', title: '管理台', url: '/', service: 'host', default: true },
         { id: 'hmi', title: 'HMI 组态', url: '/hmi/', service: 'host' },
@@ -88,6 +96,7 @@ try {
   const page = await browser.newPage()
   await page.goto(base + '/__shell', { waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(800)
+  ok((await page.locator('#toggle-services').innerText()) === '服务', '顶栏文案来自 [shell.labels]')
 
   // auto_open 默认入口 → admin
   ok((await page.locator('#frame').getAttribute('src')) === '/', 'auto_open loads default entry')
@@ -134,7 +143,7 @@ try {
     await page.route('**/__ctl/**', (route) => {
       const u = new URL(route.request().url())
       httpCtl.push(u.pathname + ':' + route.request().method())
-      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'stop', auto_start: false, auto_open: false, profiles: [], profile: 'local', profile_remote: false, rsiot_base: 'http://127.0.0.1:21000', web_entries: [{ id: 'admin', title: '管理台', url: '/', service: 'host', default: true }] }) })
+      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'stop', auto_start: false, auto_open: false, profiles: [], profile: 'local', profile_remote: false, upstreams: { core: 'http://127.0.0.1:21000' }, shell: SHELL_VIEW, web_entries: [{ id: 'admin', title: '管理台', url: '/', service: 'host', default: true }] }) })
       if (u.pathname.endsWith('/status')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ services: services() }) })
       if (u.pathname.endsWith('/stop')) { stopRequested = true; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'accepted' }) }) }
       if (u.pathname.endsWith('/task')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(stopRequested ? { running: false, kind: 'stop', step: 'stopped', message: '完成', outcome: 'ok', ready: false } : { running: false }) })
@@ -182,7 +191,7 @@ try {
     await page.route('**/__ctl/**', (route) => {
       const u = new URL(route.request().url())
       httpCtl.push(u.pathname + ':' + route.request().method())
-      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'tray', auto_start: false, auto_open: false, profiles: [], profile: 'local', profile_remote: false, rsiot_base: 'http://127.0.0.1:21000', web_entries: [{ id: 'admin', title: '管理台', url: '/', service: 'host', default: true }] }) })
+      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'tray', auto_start: false, auto_open: false, profiles: [], profile: 'local', profile_remote: false, upstreams: { core: 'http://127.0.0.1:21000' }, shell: SHELL_VIEW, web_entries: [{ id: 'admin', title: '管理台', url: '/', service: 'host', default: true }] }) })
       if (u.pathname.endsWith('/status')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ services: [
         { id: 'host', name: 'Web 宿主', alive: true, healthy: true, resident: true },
         { id: 'rsiot', name: 'rs-iot 核心', alive: true, healthy: true, resident: false },
@@ -220,7 +229,7 @@ try {
     await page2.route('**/__ctl/**', (route) => {
       const u = new URL(route.request().url())
       calls2.push(u.pathname + ':' + route.request().method())
-      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'tray', auto_start: false, auto_open: false, profiles: [], profile: 'local', profile_remote: false, rsiot_base: 'http://127.0.0.1:21000', web_entries: [{ id: 'admin', title: '管理台', url: '/', service: 'host', default: true }] }) })
+      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'tray', auto_start: false, auto_open: false, profiles: [], profile: 'local', profile_remote: false, upstreams: { core: 'http://127.0.0.1:21000' }, shell: SHELL_VIEW, web_entries: [{ id: 'admin', title: '管理台', url: '/', service: 'host', default: true }] }) })
       if (u.pathname.endsWith('/status')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ services: [] }) })
       return route.abort('connectionrefused')
     })
@@ -234,6 +243,26 @@ try {
     await page2.close()
   }
 
+  // ⑩ [shell] 开关与文案：隐藏标题/导航/服务按钮/退出按钮；labels 覆盖文案
+  {
+    const page = await browser.newPage()
+    await page.route('**/__ctl/**', (route) => {
+      const u = new URL(route.request().url())
+      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 'My Console', config_path: 'x', close_behavior: 'keep', auto_start: false, auto_open: false, profiles: [], profile: 'local', profile_remote: false, upstreams: {}, web_entries: [], shell: { show_title: false, show_nav: false, show_profile: false, show_services: false, show_exit: false, labels: { start: 'Go!', stop: 'Halt', exit: 'Quit', services: 'Svc', refresh: 'Reload', close_note: 'custom note' } } }) })
+      if (u.pathname.endsWith('/status')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ services: [] }) })
+      return route.abort('connectionrefused')
+    })
+    await page.goto(base + '/__shell', { waitUntil: 'domcontentloaded' })
+    await page.waitForTimeout(400)
+    const display = async (sel) => page.locator(sel).evaluate((el) => getComputedStyle(el).display)
+    ok((await display('#title')) === 'none', '[shell] show_title=false 隐藏标题')
+    ok((await display('#entries')) === 'none', '[shell] show_nav=false 隐藏导航')
+    ok((await display('#toggle-services')) === 'none', '[shell] show_services=false 隐藏服务按钮')
+    ok(await page.locator('#exit').isHidden(), '[shell] show_exit=false 隐藏退出按钮')
+    ok((await page.locator('#start').textContent()) === 'Go!' && (await page.locator('#stop').textContent()) === 'Halt', '[shell.labels] 文案生效')
+    ok((await page.locator('#close-note').textContent()) === 'custom note', '[shell.labels].close_note 生效')
+    await page.close()
+  }
 } finally {
   await browser.close()
   server.close()

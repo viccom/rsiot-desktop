@@ -107,7 +107,7 @@
       }).catch(function (e) { showError(String(e)); });
     }, 900);
   }
-  // 「停止全部」只停后台服务（rs-iot 核心、仿真器…）。Web 宿主是常驻控制台、不停——它一停本页
+  // 「停止全部」只停后台服务。Web 宿主是常驻控制台、不停——它一停本页
   // 就成僵尸（2026-12-29 真机事故：用户「既不能启动也不能停止」，复盘 §九）。宿主活着，所以停止
   // 和启动走同一条路：发请求 → 轮询 /__ctl/task 到结束 → 刷新状态，页面始终可操作、可再启动。
   // 要彻底退出：关闭窗口（[app] close_behavior = "stop" → 壳停全部后退出）或命令行 rsiotctl stop。
@@ -153,7 +153,7 @@
   }
   function renderProfileSelect() {
     var wrap = $('profile-wrap'), select = $('profile');
-    if (!snapshot || !snapshot.profiles || snapshot.profiles.length === 0) { wrap.hidden = true; return; }
+    if (!snapshot || !snapshot.profiles || snapshot.profiles.length === 0 || (snapshot.shell && snapshot.shell.show_profile === false)) { wrap.hidden = true; return; }
     wrap.hidden = false; select.innerHTML = '';
     snapshot.profiles.forEach(function (name) {
       var o = document.createElement('option'); o.value = name; o.textContent = name; o.selected = name === snapshot.profile; select.appendChild(o);
@@ -191,10 +191,22 @@
 
   api('/snapshot').then(function (data) {
     snapshot = data;
+    var shell = data.shell || {};
+    var labels = shell.labels || {};
+    function label(key, fallback) { return labels[key] || fallback; }
     $('title').textContent = data.title || 'Desktop Console';
+    if (shell.show_title === false) $('title').style.display = 'none';
+    if (shell.show_nav === false) $('entries').style.display = 'none';
+    if (shell.show_services === false) $('toggle-services').style.display = 'none';
+    if (shell.show_exit === false) $('exit').hidden = true;
+    $('toggle-services').textContent = label('services', '服务');
+    $('start').textContent = label('start', '启动服务');
+    $('stop').textContent = label('stop', '停止全部');
+    $('exit').textContent = label('exit', '完全退出');
+    $('refresh').textContent = label('refresh', '刷新');
     $('sub').textContent = data.config_path;
-    // 文案从配置派生（三档都要说清「停止全部」停谁、关窗干什么），不硬编码其中一种。
-    $('close-note').textContent = (data.shell && data.shell.labels && data.shell.labels.close_note) || '';
+    // 文案从配置派生（[shell.labels]；缺省由 core 按 close_behavior 生成），不硬编码其中一种。
+    $('close-note').textContent = label('close_note', '');
     renderEntries(); renderProfileSelect(); refreshStatus();
     if (data.credentials) showCredentials(data.credentials);
     // `?booted=1`：顶层窗口由内嵌引导页（bootstrap）在拉起核心链并等宿主健康后导航而来，
