@@ -7,7 +7,7 @@ echo "[simv2-demo] 外壳页与统一入口（整站反代到 demo-host）"
 http GET /__shell
 body_has '<title>'
 http GET /
-body_has 'simulator-v2 + HMI'                             "演示首页"
+body_has 'simulator-v2 + HMI'                             "demo-host 首页（不在顶栏导航，HTTP 上仍可达）"
 http GET /hmi/
 body_has 'name="simulator-console-url" content="/simulator/"'   "HMI 入口（demo-host 注入的导航 meta）"
 http GET /hmi/assets/app.js 404                           "带扩展名却不存在的文件不回落 SPA"

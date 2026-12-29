@@ -48,8 +48,20 @@ git_of() {
   printf '%s' "$head"
 }
 
+close_line="$(python3 - "$PKG/console.toml" <<'PY'
+import sys, tomllib
+behavior = tomllib.load(open(sys.argv[1], "rb"))["app"].get("close_behavior", "<default>")
+notes = {
+    "tray": "× 最小化到托盘，后台继续运行；托盘/面板「完全退出」或 bin\\rsiotctl stop 全停",
+    "keep": "关窗后后台继续运行；面板「完全退出」或 bin\\rsiotctl stop 全停",
+    "stop": "关窗即全停并退出",
+}
+print(f"关窗 = {behavior}（{notes.get(behavior, '按 console.toml 的 [app] close_behavior')}）")
+PY
+)"
+
 {
   echo "demo payload: ${ADAPTER_ROOT_DEMO:-<demo 根>}（web/hmi、seed、plant.yaml、scripts/*.lua 的来源目录，文件时间 $(find "$PKG/web/hmi" "$PKG/seed" -type f -printf '%TY-%Tm-%Td\n' | sort | tail -1)；plant 的 rest.bind 由 ${demo_rest:-<源>} 改写为 $plant_rest。来源目录是 simulator-v2/demo-output/… 时即 12-21 演示包原样输出；否则按上面各仓 commit 现生成）"
-  echo "demo: HMI 画面 $(find "$PKG/seed/screens" -name '*.json' -printf '%f\n' | sed 's/\.json$//' | sort | tr '\n' ' ' | sed 's/ $//')；HMI 前端 $(find "$PKG/web/hmi" -type f | wc -l) 个文件；$(python3 -c 'import sys,tomllib; print("关窗 = " + tomllib.load(open(sys.argv[1],"rb"))["app"].get("close_behavior","<default>"))' "$PKG/console.toml")（关窗后后台继续运行；全停靠面板「完全退出」或 bin\\rsiotctl stop）"
+  echo "demo: HMI 画面 $(find "$PKG/seed/screens" -name '*.json' -printf '%f\n' | sed 's/\.json$//' | sort | tr '\n' ' ' | sed 's/ $//')；HMI 前端 $(find "$PKG/web/hmi" -type f | wc -l) 个文件；$close_line"
   echo "lua io: 本档位 simulator 编入 Lua 客户端通讯（ctx.io：TCP/UDP/串口）；运行时由 plant 的 lua.io.enable 门控，默认关闭"
 } >> "$STAGE/buildinfo.txt"

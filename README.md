@@ -132,7 +132,7 @@ rsiotctl catalog [--json]
 | 宿主路由 | 3 条静态挂载 + 3 条反代 | 1 条：整站反代到 demo-host |
 | 自带可执行 | `rsiot-init`（`build.sh` 用 Go 构建） | `simulator` + `demo-host`（`build.sh` 用 cargo 构建） |
 | 外部输入 | `rs-iot`、`simulator` 取各仓现成产物 | 载荷取 simulator-v2 的演示包输出 |
-| 关窗 | `tray` | `keep` |
+| 关窗 | `tray` | `tray` |
 
 ```toml
 # adapter.toml 的骨架（完整字段见两个现成清单里的注释）
