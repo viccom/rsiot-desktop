@@ -8,7 +8,7 @@ rsiot-desktop 便携包（Windows x64）
    就绪后自动打开管理台（单窗口内可切 HMI 组态 / 协议仿真台）。
    首次启动生成 data/rs-iot.toml、data/host.toml、data/credentials.json（0600），
    壳会弹窗展示随机管理员初始口令——请保存，登录管理台后尽快改密并勾选确认（凭据文件会删除）。
-3. 也可以只用命令行：双击同目录的 cmd 运行窗口，或开个 cmd 执行：
+3. 也可以只用命令行（在包根开一个 cmd：Shift+右键包根目录 →「在此处打开终端」）：
        rsiotctl doctor        检查配置/程序/端口
        rsiotctl start         启动核心链（不含仿真器）
        rsiotctl start simulator   额外启动协议仿真器
@@ -43,12 +43,18 @@ data/                  首次运行生成（配置与凭据；删除后下次启
 --------
 - 双击 exe 闪退：先在 cmd 里运行 rsiotctl doctor 看输出；多半是 WebView2 Runtime 缺失或端口被占。
 - 端口被占：改 console.toml 里对应端口（同时改 [host] 与 [catalog.*] 的 health）。
-- 登录口令在哪：首次启动生成的随机管理员口令保存在 data/credentials.json 的 password 字段
-  （0600 权限；壳首启弹窗显示的就是它）。删除/关闭该弹窗里的凭据文件后，本机就不再留有明文口令。
-- 忘记口令：口令只在 data/credentials.json 里，删掉该文件后 rsiotctl init 重新生成的新口令
-  **登不上核心**（核心库里存的是上一次的随机口令）。若确实需要重置演示环境，可整机重置：
-  先 rsiotctl stop，再删除整个 data/ 目录（会清空本机采集配置/实例/点表/告警等核心数据），
-  下次启动重新首启并给出新口令。生产环境请勿这样操作，应在管理台内改密。
+- 登录口令是什么：包内**不带任何口令**。首次启动（双击壳或 rsiotctl start）时才生成：
+  用户名 admin，口令是随机生成的 20 位字符串，保存在 data/credentials.json 的 password 字段
+  （0600），壳的首启弹窗会显示它并可一键复制；同时在核心就绪后自动把核心的 admin/admin
+  换成这个随机口令（`rsiotctl doctor` 里显示 admin 口令已应用到核心）。
+- 忘记口令（文件还在）：在包根执行
+      rsiotctl init --show-password
+  末行会回显当前口令（实测：文件已存在时只回显、不会改写口令，也不影响已登录的会话）。
+- 忘记口令（文件已删，例如你在壳里勾选了「已修改管理员密码」）：若实际没改过密，口令仍在核心库
+  里但本机已无明文——只能整机重置：rsiotctl stop → 删除整个 data/ 目录（会清空本机采集配置、
+  实例、点表、告警等核心数据）→ 下次启动重新首启并给出新口令。注意：删掉 credentials.json 后
+  再 rsiotctl init 生成的**新**口令登不上核心（核心库里是旧随机口令）。生产环境请勿这样操作，
+  应在管理台内改密。
 - 仿真台打不开：simulator 是可选程序，需 rsiotctl start simulator 或壳上手动启动。
 
 buildinfo.txt 记录了每个文件的 sha256 与来源 commit（交付字节 = 测过字节）。
