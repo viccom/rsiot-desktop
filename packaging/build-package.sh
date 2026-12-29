@@ -241,6 +241,10 @@ PY
   (cd "$PKG" && find . -type f ! -name buildinfo.txt | sort | xargs sha256sum)
 } > "$PKG/buildinfo.txt"
 
+# 组装后核对交付字节（平台格式 + 新鲜度 + 源码标记）——复用过期产物在这里失败
+echo "[package] 交付字节核对"
+bash "$ROOT/packaging/verify-package-shape.sh" "$PKG" || { echo "包内二进制与源码不一致，拒绝交付" >&2; exit 1; }
+
 echo "[package] 便携包：$PKG（$(du -sh "$PKG" | cut -f1)）"
 if [[ "$ZIP" == 1 ]]; then
   mkdir -p "$OUT"
