@@ -9,9 +9,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rsiot_desktop_core::first_run;
+use rsiot_desktop_core::{active_profile_with, load_config};
+
+// 启动真实进程的用例只在 unix 跑（夹具是 `sh -c sleep`）；其余断言与平台无关。
+#[cfg(unix)]
 use rsiot_desktop_core::{
-    active_profile, active_profile_with, load_config, start_services, stop_services,
-    switch_profile, system_status, ui_snapshot,
+    active_profile, start_services, stop_services, switch_profile, system_status, ui_snapshot,
 };
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -85,6 +88,7 @@ skip = ["rsiot"]
     path
 }
 
+#[cfg(unix)]
 fn status_by_id(
     config: &Path,
 ) -> std::collections::BTreeMap<String, rsiot_desktop_core::ServiceStatus> {

@@ -6,7 +6,8 @@
 //! - `RSIOT_DESKTOP_STACK_HOST=<webapp-host 二进制>`（缺省 `target/debug/webapp-host`）
 //! - `RSIOT_DESKTOP_STACK_SIM=<simulator 二进制>`（可选；设了才起仿真台并断言 `/sim/`）
 //!
-//! 端口固定 21000/21001/21010/21030（D2），被占用会让测试失败——这正是想要的行为。
+//! 端口缺省 21000/21001/21010/21030（D2，lux = 核心 + 1）；被别的进程占用时显式跳过
+//! （预检见 `ports_busy`）。`RSIOT_DESKTOP_STACK_PORT_CORE/_HOST/_SIM` 可整体换一组端口。
 
 use std::fs;
 use std::io::{Read, Write};
@@ -82,6 +83,13 @@ fn request(
     (status, headers.to_string(), body.to_string())
 }
 
+fn port_from_env(key: &str, default: u16) -> u16 {
+    std::env::var(key)
+        .ok()
+        .and_then(|v| v.trim().parse::<u16>().ok())
+        .unwrap_or(default)
+}
+
 fn get(addr: &str, path: &str) -> (u16, String, String) {
     request(addr, "GET", path, "", &[])
 }
@@ -91,6 +99,19 @@ fn rsiot_ctl_host_config_base(data_dir: &Path, base: &str) -> bool {
     std::fs::read_to_string(data_dir.join("host.toml"))
         .map(|text| text.contains(&format!("rsiot_base = \"{base}\"")))
         .unwrap_or(false)
+}
+
+/// 21xxx 是本工具默认端口（D2）。被别的进程占用时，内核的 TCP 健康检查会被那个进程
+/// 满足——我们的核心其实没起来，断言会以令人困惑的方式失败。故预检并显式跳过。
+fn ports_busy(ports: &[u16]) -> Vec<u16> {
+    ports
+        .iter()
+        .copied()
+        .filter(|port| {
+            let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+            TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok()
+        })
+        .collect()
 }
 
 /// 轮询直到谓词满足（核心 HTTP 就绪可能晚于 TCP 健康）。
@@ -105,12 +126,18 @@ fn wait_until<F: Fn() -> Option<T>, T>(what: &str, f: F) -> T {
     }
 }
 
-fn plant_yaml() -> &'static str {
-    r#"
+/// 仿真器演示模型（`@SIM_PORT@` 由参数替换；YAML 里全是花括号，故不用 format!）。
+fn plant_yaml(sim_port: u16) -> String {
+    PLANT_TEMPLATE
+        .replace("@SIM_PORT@", &sim_port.to_string())
+        .to_string()
+}
+
+const PLANT_TEMPLATE: &str = r#"
 version: 1
 plant: { id: desktop-stack }
 simulation: { tick_ms: 10, clock: virtual, epoch_ms: 0 }
-rest: { enabled: true, bind: "127.0.0.1:21030", enable_web: true }
+rest: { enabled: true, bind: "127.0.0.1:@SIM_PORT@", enable_web: true }
 log: { level: error }
 device_types:
   bench:
@@ -120,8 +147,7 @@ device_types:
 devices:
   - { id: dev1, type: bench }
 drivers: {}
-"#
-}
+"#;
 
 #[test]
 fn real_stack_first_run_serves_three_fronts_and_rotates_admin_password() {
@@ -144,10 +170,22 @@ fn real_stack_first_run_serves_three_fronts_and_rotates_admin_password() {
         "webapp-host binary missing: {}",
         host_bin.display()
     );
+    let core_port = port_from_env("RSIOT_DESKTOP_STACK_PORT_CORE", 21000);
+    let host_port = port_from_env("RSIOT_DESKTOP_STACK_PORT_HOST", 21010);
+    let sim_port = port_from_env("RSIOT_DESKTOP_STACK_PORT_SIM", 21030);
+    let mut ports = vec![core_port, core_port + 1, host_port];
+    if sim_bin.is_some() {
+        ports.push(sim_port);
+    }
+    let busy = ports_busy(&ports);
+    if !busy.is_empty() {
+        eprintln!("skip: 默认端口被其它进程占用 {busy:?}（本工具用 21xxx，见 D2）");
+        return;
+    }
 
     let dir = temp_dir("stack");
     fs::write(dir.join("portable.marker"), b"").unwrap();
-    fs::write(dir.join("plant.yaml"), plant_yaml()).unwrap();
+    fs::write(dir.join("plant.yaml"), plant_yaml(sim_port)).unwrap();
     let web = repo_root().join("web");
     let toml_str = |p: &Path| p.display().to_string().replace('\\', "\\\\");
     let simulator_service = match &sim_bin {
@@ -159,7 +197,7 @@ name = "协议仿真器"
 program = "{}"
 args = ["run", "plant.yaml"]
 required = false
-health = "http://127.0.0.1:21030/"
+health = "http://127.0.0.1:{sim_port}/"
 start_timeout_ms = 30_000
 stop_timeout_ms = 8_000
 "#,
@@ -181,7 +219,7 @@ id = "rsiot"
 name = "rs-iot 核心"
 program = "{rsiot}"
 args = ["run", "--config", "{{data_dir}}/rs-iot.toml"]
-health = "tcp://127.0.0.1:21000"
+health = "tcp://127.0.0.1:{core_port}"
 start_timeout_ms = 60_000
 stop_timeout_ms = 10_000
 
@@ -191,14 +229,14 @@ name = "Web 宿主"
 program = "{host}"
 args = ["--config", "{{data_dir}}/host.toml"]
 depends_on = ["rsiot"]
-health = "http://127.0.0.1:21010/"
+health = "http://127.0.0.1:{host_port}/"
 start_timeout_ms = 20_000
 stop_timeout_ms = 5_000
 {sim}
 [host]
-listen = "127.0.0.1:21010"
-rsiot_base = "http://127.0.0.1:21000"
-simulator_base = "http://127.0.0.1:21030"
+listen = "127.0.0.1:{host_port}"
+rsiot_base = "http://127.0.0.1:{core_port}"
+simulator_base = "http://127.0.0.1:{sim_port}"
 
 [host.mounts]
 admin = "{web_admin}"
@@ -206,7 +244,7 @@ hmi = "{web_hmi}"
 sim = "{web_sim}"
 
 [profile.local]
-rsiot_base = "http://127.0.0.1:21000"
+rsiot_base = "http://127.0.0.1:{core_port}"
 
 [profile.remote]
 rsiot_base = "http://10.0.0.1:20000"
@@ -266,8 +304,10 @@ skip = ["rsiot"]
     }
 
     // ---- 核心 / 宿主 / 三套前端 / 反代 ----
-    let core = "127.0.0.1:21000";
-    let host = "127.0.0.1:21010";
+    let core = format!("127.0.0.1:{core_port}");
+    let host = format!("127.0.0.1:{host_port}");
+    let core = core.as_str();
+    let host = host.as_str();
     wait_until("core /metrics", || {
         let (status, _, _) = get(core, "/metrics");
         (status == 200).then_some(())
@@ -383,7 +423,7 @@ skip = ["rsiot"]
     );
     assert!(!rsiot_ctl_host_config_base(
         &data_dir,
-        "http://127.0.0.1:21000"
+        &format!("http://127.0.0.1:{core_port}")
     ));
     assert!(rsiot_ctl_host_config_base(
         &data_dir,
@@ -392,8 +432,8 @@ skip = ["rsiot"]
     // 远端 10.0.0.1:20000 不可达 → 经宿主反代 502（而不是 401/404）
     let (status, _, _) = get(host, "/api/rsiot/api/v1/users");
     assert_eq!(status, 502, "远端核心不可达时宿主应 502：{status}");
-    // 核心进程已停：21000 不再监听
-    let core_addr: SocketAddr = "127.0.0.1:21000".parse().unwrap();
+    // 核心进程已停：核心端口不再监听
+    let core_addr: SocketAddr = format!("127.0.0.1:{core_port}").parse().unwrap();
     assert!(TcpStream::connect_timeout(&core_addr, Duration::from_millis(300)).is_err());
 
     let report = switch_profile(&config, "local").expect("switch back to local");
@@ -413,7 +453,7 @@ skip = ["rsiot"]
     stop_services(&config, None, &mut |_| {}).expect("stop all");
     let status = system_status(&config).unwrap();
     assert!(status.iter().all(|item| !item.alive), "{status:?}");
-    for port in [21000u16, 21010, 21030] {
+    for port in ports.clone() {
         let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
         assert!(
             TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_err(),

@@ -7,7 +7,9 @@
 #   SIMULATOR_BIN  simulator 二进制（缺省 ../simulator-v2/target/release/simulator；缺失则不打包，
 #                  console.toml 中 simulator 条目仍保留，doctor 会标 missing）
 #   SHELL_BIN      Tauri 壳二进制（可选；Linux 由 build-tauri-linux.sh、Windows 由 build-tauri-windows.sh 产出）
-# 本仓 rsiotctl / webapp-host 用 cargo build --release 现编（JOBS 可调）。
+#   WINDOWS_TARGET 交叉目标（缺省 x86_64-pc-windows-msvc，需 cargo-xwin + llvm-rc）
+# 本仓 rsiotctl / webapp-host 现编：linux 用 cargo build，windows 用 cargo xwin（避免把 ELF 打进 .exe 包）；
+# 所有输入/产出二进制按 `file` 校验平台格式，不符即失败。
 #
 # 产物：<out>/rsiot-desktop/ 目录（含 buildinfo.txt：每文件 sha256 + 来源 commit），
 #       --zip 时再打 <out>/rsiot-desktop-<platform>-<date>.zip。
@@ -34,6 +36,7 @@ esac
 OUT="${OUT:-$ROOT/dist/$PLATFORM}"
 PKG="$OUT/rsiot-desktop"
 JOBS="${JOBS:-2}"
+WINDOWS_TARGET="${WINDOWS_TARGET:-x86_64-pc-windows-msvc}"
 RSIOT_BIN="${RSIOT_BIN:-$WORKSPACE/rs-iot/target/release/rs-iot$EXT}"
 SIMULATOR_BIN="${SIMULATOR_BIN:-$WORKSPACE/simulator-v2/target/release/simulator$EXT}"
 SHELL_BIN="${SHELL_BIN:-}"
@@ -44,10 +47,46 @@ done
 [[ -f "$SIMULATOR_BIN" ]] || { echo "提示：未找到 simulator（$SIMULATOR_BIN），包内不含仿真器" >&2; SIMULATOR_BIN=""; }
 [[ -n "$SHELL_BIN" && -f "$SHELL_BIN" ]] || { [[ -n "$SHELL_BIN" ]] && echo "提示：SHELL_BIN 不存在，包内不含桌面壳" >&2; SHELL_BIN=""; }
 
-echo "[package] cargo build --release rsiotctl + webapp-host"
-(cd "$ROOT" && cargo build -j "$JOBS" --release -p rsiot-desktop-core -p webapp-host)
-HOST_BIN="$ROOT/target/release/webapp-host$EXT"
-CTL_BIN="$ROOT/target/release/rsiotctl$EXT"
+# 本仓两个可执行文件必须与目标平台一致：windows 档用 cargo-xwin 交叉编译，
+# 否则会把 Linux ELF 打进 .exe 包里（2026-12-29 实测踩到）。
+if [[ "$PLATFORM" == windows ]]; then
+  BUILD_CMD="cargo xwin build --release --target $WINDOWS_TARGET -p rsiot-desktop-core -p webapp-host"
+  echo "[package] $BUILD_CMD"
+  (cd "$ROOT" && cargo xwin build --release --target "$WINDOWS_TARGET" -j "$JOBS" \
+    --target-dir "$ROOT/target/tauri-windows" -p rsiot-desktop-core -p webapp-host)
+  BUILD_DIR="$ROOT/target/tauri-windows/$WINDOWS_TARGET/release"
+else
+  BUILD_CMD="cargo build --release -p rsiot-desktop-core -p webapp-host"
+  echo "[package] $BUILD_CMD"
+  (cd "$ROOT" && cargo build -j "$JOBS" --release -p rsiot-desktop-core -p webapp-host)
+  BUILD_DIR="$ROOT/target/release"
+fi
+HOST_BIN="$BUILD_DIR/webapp-host$EXT"
+CTL_BIN="$BUILD_DIR/rsiotctl$EXT"
+
+# 交付字节 = 测过字节：每个输入/产出二进制都得是目标平台的格式。
+verify_platform() {
+  local kind="$1" path="$2"
+  [[ -f "$path" ]] || return 0
+  local info
+  info="$(file -b "$path")"
+  case "$PLATFORM" in
+    windows)
+      [[ "$info" == PE32* || "$info" == *"(DLL)"* ]] \
+        || { echo "$kind 不是 Windows 可执行文件：$path → $info" >&2; exit 1; }
+      ;;
+    linux)
+      [[ "$info" == ELF* ]] \
+        || { echo "$kind 不是 Linux 可执行文件：$path → $info" >&2; exit 1; }
+      ;;
+  esac
+  echo "[package] $kind: $(basename "$path") ($info)" | head -c 160; echo
+}
+verify_platform "rsiotctl" "$CTL_BIN"
+verify_platform "webapp-host" "$HOST_BIN"
+verify_platform "rs-iot" "$RSIOT_BIN"
+verify_platform "simulator" "$SIMULATOR_BIN"
+verify_platform "shell" "$SHELL_BIN"
 
 python3 - "$PKG" <<'PY'
 import shutil, sys
@@ -86,7 +125,7 @@ git_of() { git -C "$1" rev-parse --short HEAD 2>/dev/null || echo unknown; }
   echo "rs-iot commit:        $(git_of "$WORKSPACE/rs-iot")"
   echo "simulator-v2 commit:  $(git_of "$WORKSPACE/simulator-v2")"
   echo "hmi-studio-v2 commit: $(git_of "$WORKSPACE/hmi-studio-v2")"
-  echo "build: cargo build --release -p rsiot-desktop-core -p webapp-host (rustc $(rustc --version | cut -d' ' -f2))"
+  echo "build: $BUILD_CMD (rustc $(rustc --version | cut -d' ' -f2))"
   echo "inputs: RSIOT_BIN=$RSIOT_BIN SIMULATOR_BIN=${SIMULATOR_BIN:-<none>} SHELL_BIN=${SHELL_BIN:-<none>}"
   echo "simulator demo: plant.demo.yaml <- simulator-v2/examples/plant-demo.yaml (rest.bind → 21030) + scripts/{plant_demo,pv_model}.lua"
   echo "web/: admin=$(git_of "$WORKSPACE/rs-iot") hmi=$(git_of "$WORKSPACE/hmi-studio-v2") sim=$(git_of "$WORKSPACE/simulator-v2") (sync $(date -r "$ROOT/web/sim/index.html" +%Y-%m-%d))"
@@ -109,5 +148,5 @@ echo "[package] doctor（包内）"
 if [[ "$PLATFORM" == linux ]]; then
   (cd "$PKG" && ./rsiotctl doctor || { echo "包内 doctor 失败" >&2; exit 1; })
 else
-  echo "windows 包需在 Windows 上运行 rsiotctl doctor 验证"
+  echo "[package] windows 包：rsiotctl doctor 需在 Windows 上运行验证（本机无法执行 .exe）"
 fi

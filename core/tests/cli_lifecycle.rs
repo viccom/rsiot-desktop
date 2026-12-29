@@ -229,6 +229,7 @@ fn cli_help_and_unknown_command() {
 // Regressions from the 2026-12-20 code review.
 // ---------------------------------------------------------------------------
 
+#[cfg(unix)]
 fn count_processes_containing(needle: &str) -> usize {
     let mut system = sysinfo::System::new_all();
     system.refresh_all();

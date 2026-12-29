@@ -74,11 +74,25 @@ rsiotctl status [--json] | snapshot
 ```bash
 cargo test -j 2 -p rsiot-desktop-core -p webapp-host   # 内核 + 宿主
 cargo clippy -j 2 -p webapp-host -p rsiot-desktop-core --all-targets -- -D warnings
-# 壳（需 Tauri/GUI 依赖）：Windows 用 cargo xwin；Linux 用 Docker（WebKitGTK），见 packaging/build-tauri-linux.sh
+# 内核/测试的 Windows 目标静态检查（交叉无需 GUI 库）
+cargo clippy -j 2 -p rsiot-desktop-core --target x86_64-pc-windows-msvc --all-targets -- -D warnings
+# 壳（需 Tauri/GUI 依赖）：
+./packaging/build-tauri-windows.sh   # cargo xwin → target/tauri-windows/x86_64-pc-windows-msvc/release/rsiot-desktop.exe
+./packaging/build-tauri-linux.sh     # Docker（WebKitGTK）→ target/tauri-linux/release/rsiot-desktop
+./packaging/build-package.sh --platform linux|windows [--zip]
 ```
+
+Windows 侧前置（脚本会逐项检查并给指引）：`cargo install cargo-xwin`、
+`rustup target add x86_64-pc-windows-msvc`、`llvm-rc`（`apt install lld-18` 后链名）——
+Tauri 的 `embed-resource` 需要资源编译器；`ring`（宿主 reqwest→rustls）也必须走 xwin，
+直接用 `cargo clippy --target x86_64-pc-windows-msvc -p webapp-host` 会因
+“GNU compiler is not supported for this target” 失败，属预期。
+产物只依赖系统 DLL（无 `WebView2Loader.dll`），目标机需安装 WebView2 Runtime。
 
 ## 状态
 
+门禁（2026-12-29 实测）：`cargo test` 85 通过 / 0 失败；Windows 目标 clippy 通过；
+Windows 壳经 `cargo xwin` 交叉构建成功（`rsiot-desktop.exe`，PE32+，仅依赖系统 DLL）。
 T1（内核复制+服务目录 catalog）、T2（首启配置/凭据/占位符/口令轮换）、T3（单口宿主 `webapp-host`）、
 T4（前端外置 + dist 复制重定）、T5（`rsiot-web` 可选外置 dist）、T6（CLI 契约 + doctor +
 退出码）、T7（单窗口壳：iframe 切换 / 服务抽屉 / 首启凭据弹窗 / profile 下拉；真机断言待做）、

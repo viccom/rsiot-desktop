@@ -2825,6 +2825,30 @@ mod cli_tests {
             .collect()
     }
 
+    /// 不启动任何进程也要能出状态——这是壳首屏与 Windows 上的最小可用路径，
+    /// 同时保证本模块的帮助函数在非 unix 目标下不是死代码。
+    #[test]
+    fn status_works_without_spawning_anything() {
+        let dir = temp_dir("status-only");
+        let config_path = dir.join("console.toml");
+        fs::write(
+            &config_path,
+            r#"
+[[services]]
+id = "ghost"
+program = "definitely-not-installed"
+"#,
+        )
+        .unwrap();
+        run(&config_path, &["status"]).expect("status must not require a live process");
+        run(&config_path, &["snapshot"]).expect("snapshot must not require a live process");
+        let status = status_by_id(&config_path);
+        assert!(!status["ghost"].alive, "未启动的服务不得报告存活");
+        assert!(!status["ghost"].managed, "无 PID 记录即非本控制台托管");
+        assert!(status["ghost"].pid.is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[cfg(unix)]
     #[test]
     fn start_stops_at_the_first_failing_service_and_keeps_earlier_ones() {

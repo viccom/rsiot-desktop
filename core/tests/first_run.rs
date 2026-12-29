@@ -4,10 +4,16 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use rsiot_desktop_core::first_run::{self, FirstRunOutcome};
-use rsiot_desktop_core::{load_config, start_services, stop_services, system_status};
+use rsiot_desktop_core::load_config;
+
+// 启动真实进程与用权限位模拟只读目录的用例只在 unix 跑（Windows 的只读位不阻止
+// 在目录内创建文件，语义不同）。
+#[cfg(unix)]
+use rsiot_desktop_core::{start_services, stop_services, system_status};
+#[cfg(unix)]
+use std::sync::Arc;
 
 fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -23,16 +29,19 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
+/// 用例结束清临时目录；unix 下顺带恢复被测试改成只读的目录权限。
 struct Guard(PathBuf);
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-
-use std::os::unix::fs::PermissionsExt;
 
 /// 写一份开启首启生成的 console.toml（三套挂载目录真实存在），可选 portable.marker。
 fn console(dir: &Path, portable: bool) -> PathBuf {
@@ -235,6 +244,7 @@ fn without_marker_and_user_home_reports_how_to_fix() {
 #[cfg(unix)]
 #[test]
 fn unwritable_data_dir_reports_the_path() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = temp_dir("readonly");
     let guard = Guard(dir.clone());
     let config = console(&dir, true);

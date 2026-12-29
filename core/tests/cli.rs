@@ -43,6 +43,7 @@ fn ctl(config: Option<&Path>, args: &[&str]) -> (i32, String, String) {
     )
 }
 
+#[cfg(unix)]
 fn status_json(config: &Path) -> Vec<serde_json::Value> {
     let (code, out, err) = ctl(Some(config), &["status", "--json"]);
     assert_eq!(code, 0, "status --json failed: {err}");
@@ -194,6 +195,16 @@ fn start_without_ids_skips_optional_programs() {
 }
 
 /// 开启首启生成（便携模式）的配置：程序用 PATH 里的 sh，args 引用 {data_dir}。
+/// doctor 会探测 program 能否在 PATH/包根定位：用当前平台一定存在的 shell 名
+/// （本夹具不启动进程，只为在 Windows 上跑 doctor 时不误报 missing）。
+fn shell_program() -> &'static str {
+    if cfg!(windows) {
+        "cmd"
+    } else {
+        "sh"
+    }
+}
+
 fn first_run_config(dir: &Path, program: &str) -> PathBuf {
     fs::write(dir.join("portable.marker"), b"").unwrap();
     for rel in ["web/admin", "web/hmi", "web/sim"] {
@@ -241,7 +252,7 @@ sim = "web/sim"
 fn doctor_reports_pending_then_ok_after_init_and_init_is_idempotent() {
     let dir = temp_dir("doctor");
     let guard = Guard(dir.clone());
-    let config = first_run_config(&dir, "sh");
+    let config = first_run_config(&dir, shell_program());
 
     // init 之前：pending 不算问题 → 0；输出点名 pending 与数据目录
     let (code, out, err) = ctl(Some(&config), &["doctor"]);
@@ -338,7 +349,7 @@ fn doctor_fails_with_exit_3_when_a_program_is_missing() {
 fn exit_codes_are_contractual() {
     let dir = temp_dir("exit-codes");
     let guard = Guard(dir.clone());
-    let config = first_run_config(&dir, "sh");
+    let config = first_run_config(&dir, shell_program());
 
     // 2：未知命令 / 缺少参数 / 配置文件不存在
     let (code, _, err) = ctl(Some(&config), &["frobnicate"]);
