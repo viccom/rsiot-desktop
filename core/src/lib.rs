@@ -1353,14 +1353,19 @@ fn start_one(
             .collect(),
         None => service.args.clone(),
     };
-    let envs: BTreeMap<String, String> = match data_dir {
-        Some(dir) => service
-            .env
-            .iter()
-            .map(|(key, value)| (key.clone(), first_run::expand_placeholders(value, dir)))
-            .collect(),
-        None => service.env.clone(),
-    };
+    let envs: BTreeMap<String, String> = service
+        .env
+        .iter()
+        .map(|(key, value)| {
+            let value = data_dir
+                .map(|dir| first_run::expand_placeholders(value, dir))
+                .unwrap_or_else(|| value.clone());
+            (
+                key.clone(),
+                first_run::expand_config_path_placeholder(&value, config_path),
+            )
+        })
+        .collect();
     let mut command = Command::new(&program);
     command
         .args(&args)

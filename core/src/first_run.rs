@@ -34,6 +34,8 @@ pub const PORTABLE_MARKER: &str = "portable.marker";
 
 /// 服务参数中的数据目录占位符。
 pub const DATA_DIR_PLACEHOLDER: &str = "{data_dir}";
+/// 服务 `env` 里的 console.toml 路径占位符。
+pub const CONFIG_PATH_PLACEHOLDER: &str = "{config_path}";
 
 /// 一轮首启生成的结果。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -59,6 +61,8 @@ pub struct FirstRunOutcome {
     pub created: Created,
     /// 已存在的 `host.toml` 因 profile 的 `rsiot_base` 变化被重写（D6）。
     pub host_toml_rewritten: bool,
+    /// 已存在的 `rs-iot.toml` 被合并补齐了透传键（Hub/DMP 目录源）。
+    pub rsiot_toml_merged: bool,
 }
 
 /// 平台默认的用户数据目录（不拼 `rsiot-desktop` 子目录）。
@@ -130,6 +134,7 @@ pub fn ensure_in(
 
     let mut created = Created::default();
     let mut host_toml_rewritten = false;
+    let mut rsiot_toml_merged = false;
     if !rsiot_toml.is_file() {
         let (api_port, lux_port) = core_ports(config);
         let text = render_rsiot_toml(
@@ -141,6 +146,9 @@ pub fn ensure_in(
         );
         write_new(&rsiot_toml, text.as_bytes())?;
         created.rsiot_toml = true;
+    } else {
+        // 已存在：不覆盖（保留 jwt_secret 与用户改动），只把缺的透传键（Hub/DMP）合并进去。
+        rsiot_toml_merged = ensure_rsiot_passthrough(&rsiot_toml, &config.rsiot)?;
     }
     if !host_toml.is_file() {
         let text = render_host_toml_with(config_path, config, &expected_base);
@@ -165,6 +173,7 @@ pub fn ensure_in(
         credentials,
         created,
         host_toml_rewritten,
+        rsiot_toml_merged,
     })
 }
 
@@ -233,6 +242,52 @@ pub fn random_admin_password() -> String {
 }
 
 /// 渲染核心 `rs-iot.toml`（端口/绑定/密钥/mqtt 按桌面口径）。
+/// `[rsiot]` 透传块的渲染（顶层扁平键，置于第一个 `[section]` 之前；全空 → 空串）。
+/// 首启 `render_rsiot_toml` 与「已存在文件的合并补齐」[`ensure_rsiot_passthrough`] 共用。
+pub fn render_rsiot_passthrough(passthrough: &crate::RsiotPassthrough) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    if let Some(url) = &passthrough.lua_package_catalog_url {
+        lines.push(format!(
+            "lua_package_catalog_url = \"{}\"",
+            toml_basic_string(url)
+        ));
+    }
+    if let Some(keys) = &passthrough.lua_package_verify_keys {
+        let items: Vec<String> = keys
+            .iter()
+            .map(|k| format!("\"{}\"", toml_basic_string(k)))
+            .collect();
+        lines.push(format!("lua_package_verify_keys = [{}]", items.join(", ")));
+    }
+    if let Some(url) = &passthrough.devmodel_catalog_url {
+        lines.push(format!(
+            "devmodel_catalog_url = \"{}\"",
+            toml_basic_string(url)
+        ));
+    }
+    if let Some(token) = &passthrough.devmodel_catalog_token {
+        lines.push(format!(
+            "devmodel_catalog_token = \"{}\"",
+            toml_basic_string(token)
+        ));
+    }
+    if let Some(projection) = &passthrough.devmodel_projection {
+        lines.push(format!(
+            "devmodel_projection = \"{}\"",
+            toml_basic_string(projection)
+        ));
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("# [rsiot] 透传（console.toml → 云端市场 Hub/DMP 目录源）\n");
+    for line in lines {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out
+}
+
 pub fn render_rsiot_toml(
     jwt_secret: &str,
     api_port: u16,
@@ -241,56 +296,19 @@ pub fn render_rsiot_toml(
     passthrough: &crate::RsiotPassthrough,
 ) -> String {
     let data = toml_basic_string(&data_dir.display().to_string());
-    // rs-iot 配置的**顶层扁平键**（Hub 目录源 / 验证公钥 / DMP 目录源与投影）——必须落在
-    // 第一个 `[section]` 之前，否则会变成该段的键（rs-iot 读不到）。全空时不产出。
-    let mut passthrough_block = String::new();
-    {
-        let mut lines: Vec<String> = Vec::new();
-        if let Some(url) = &passthrough.lua_package_catalog_url {
-            lines.push(format!(
-                "lua_package_catalog_url = \"{}\"",
-                toml_basic_string(url)
-            ));
-        }
-        if let Some(keys) = &passthrough.lua_package_verify_keys {
-            let items: Vec<String> = keys
-                .iter()
-                .map(|k| format!("\"{}\"", toml_basic_string(k)))
-                .collect();
-            lines.push(format!("lua_package_verify_keys = [{}]", items.join(", ")));
-        }
-        if let Some(url) = &passthrough.devmodel_catalog_url {
-            lines.push(format!(
-                "devmodel_catalog_url = \"{}\"",
-                toml_basic_string(url)
-            ));
-        }
-        if let Some(token) = &passthrough.devmodel_catalog_token {
-            lines.push(format!(
-                "devmodel_catalog_token = \"{}\"",
-                toml_basic_string(token)
-            ));
-        }
-        if let Some(projection) = &passthrough.devmodel_projection {
-            lines.push(format!(
-                "devmodel_projection = \"{}\"",
-                toml_basic_string(projection)
-            ));
-        }
-        if !lines.is_empty() {
-            passthrough_block
-                .push_str("\n# [rsiot] 透传（console.toml → 云端市场 Hub/DMP 目录源）\n");
-            for line in lines {
-                passthrough_block.push_str(&line);
-                passthrough_block.push('\n');
-            }
-        }
-    }
+    // rs-iot 配置是**顶层扁平键**（见 rs-iot/src/config.rs），必须落在第一个 `[section]` 之前。
+    let passthrough_block = render_rsiot_passthrough(passthrough);
+    let sep = if passthrough_block.is_empty() {
+        ""
+    } else {
+        "\n"
+    };
     format!(
         "# 由 rsiot-desktop 首启生成（勿手工改回弱密钥；删除本文件可在下次启动重新生成）\n\
          api_port = {api_port}\n\
          api_bind_host = \"127.0.0.1\"\n\
          jwt_secret = \"{jwt_secret}\"\n\
+         {sep}\
          {passthrough_block}\
          \n\
          [lux]\n\
@@ -304,6 +322,61 @@ pub fn render_rsiot_toml(
          [mqtt]\n\
          host = \"\"\n"
     )
+}
+
+/// 已存在的 `rs-iot.toml` 缺哪些透传键 → 合并补齐（**保留 jwt_secret 与用户改动**，
+/// 插在第一个 `[section]` 之前，绝不落到 `[mqtt]` 等段里）。返回是否改写过。
+///
+/// 为什么需要：`rs-iot.toml` 只在不存在时生成（幂等）。便携包升级后新增的透传键
+/// （如 Hub/DMP 目录源）在用户已有的 `data/` 里不会被补 → 云端市场仍报「缺少 catalog_url」。
+pub fn ensure_rsiot_passthrough(
+    path: &Path,
+    passthrough: &crate::RsiotPassthrough,
+) -> Result<bool, String> {
+    let block = render_rsiot_passthrough(passthrough);
+    if block.is_empty() {
+        return Ok(false);
+    }
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("读取 {} 失败：{e}", path.display()))?;
+    // 块里每个键名都已出现在文件中 → 无需改。
+    let key_present = |key: &str| {
+        text.lines().any(|line| {
+            let t = line.trim_start();
+            t.starts_with(&format!("{key} ")) || t.starts_with(&format!("{key}="))
+        })
+    };
+    let keys: Vec<&str> = block
+        .lines()
+        .filter_map(|l| l.split('=').next())
+        .map(str::trim)
+        .filter(|k| !k.is_empty() && !k.starts_with('#'))
+        .collect();
+    if keys.iter().all(|k| key_present(k)) {
+        return Ok(false);
+    }
+    // 找到第一个 `[section]` 行，把块插到它之前；没有段头则追加到末尾。
+    let mut out = String::new();
+    let mut inserted = false;
+    for line in text.lines() {
+        if !inserted && line.trim_start().starts_with('[') {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(&block);
+            inserted = true;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if !inserted {
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&block);
+    }
+    write_replacing(path, out.as_bytes())?;
+    Ok(true)
 }
 
 /// 渲染宿主 `host.toml`：`[host]` 原样 + 挂载点解析为绝对路径（相对 console.toml）。
@@ -584,6 +657,12 @@ pub fn expand_placeholders(value: &str, data_dir: &Path) -> String {
     value.replace(DATA_DIR_PLACEHOLDER, &data_dir.display().to_string())
 }
 
+/// `{config_path}` 占位符（console.toml 绝对路径）——用于把「控制面/外壳页要读的配置」传给子进程
+/// （如 webapp-host 的 `RSIOT_DESKTOP_CONFIG`，它据此提供 `/__ctl/*` 与 `web_entries`）。
+pub fn expand_config_path_placeholder(value: &str, config_path: &Path) -> String {
+    value.replace(CONFIG_PATH_PLACEHOLDER, &config_path.display().to_string())
+}
+
 /// 校验生成密钥满足安全下限（供测试/自检）。
 pub fn is_strong_secret(secret: &str) -> bool {
     secret.len() >= 32 && secret != CORE_DEFAULT_WEAK_JWT_SECRET
@@ -790,6 +869,49 @@ mod tests {
             Some("tok-secret"),
             "token 顶层键"
         );
+    }
+
+    #[test]
+    fn existing_rsiot_toml_gets_passthrough_merged_and_stays_valid() {
+        let dir = std::env::temp_dir().join(format!("rsiot-desktop-merge-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rs-iot.toml");
+        // 模拟「旧版便携包生成的 rs-iot.toml」：有 jwt_secret，无目录键
+        fs::write(
+            &path,
+            "api_port = 21500\njwt_secret = \"keep-me\"\n\n[lux]\nport = 21501\n",
+        )
+        .unwrap();
+        let pt = crate::RsiotPassthrough {
+            lua_package_catalog_url: Some("https://hub.test/catalog".into()),
+            devmodel_catalog_url: Some("https://dmp.test".into()),
+            devmodel_catalog_token: Some("tok".into()),
+            ..Default::default()
+        };
+        assert!(
+            ensure_rsiot_passthrough(&path, &pt).unwrap(),
+            "缺键 → 应改写"
+        );
+        let text = fs::read_to_string(&path).unwrap();
+        // 保留 jwt_secret（不覆盖用户改动）
+        assert!(text.contains("jwt_secret = \"keep-me\""), "{text}");
+        // 透传键在 [lux] 之前（顶层）
+        let value: toml::Value = toml::from_str(&text).expect("合并后仍是合法 TOML");
+        assert_eq!(
+            value["lua_package_catalog_url"].as_str(),
+            Some("https://hub.test/catalog")
+        );
+        assert_eq!(value["devmodel_catalog_token"].as_str(), Some("tok"));
+        assert_eq!(value["jwt_secret"].as_str(), Some("keep-me"));
+        // 幂等：第二次不再改写
+        assert!(
+            !ensure_rsiot_passthrough(&path, &pt).unwrap(),
+            "键齐 → 不动"
+        );
+        // 空透传 → 不动
+        assert!(!ensure_rsiot_passthrough(&path, &Default::default()).unwrap());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

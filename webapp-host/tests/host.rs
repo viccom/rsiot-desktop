@@ -117,7 +117,11 @@ async fn spawn_upstream() -> (String, SeenLog) {
 #[tokio::test]
 async fn proxy_maps_api_prefixes_without_double_v1() {
     let (base, log) = spawn_upstream().await;
-    let app = build_router(state_with_bases(fixtures(), &base, &base), vec![]);
+    let app = build_router(
+        state_with_bases(fixtures(), &base, &base),
+        vec![],
+        std::path::PathBuf::from("console.toml"),
+    );
 
     // 管理台/ HMI 契约：/api/rsiot/api/v1/... → 核心 /api/v1/...（不是 /api/v1/api/v1/...）
     let (s, _, b) = get(app.clone(), "/api/rsiot/api/v1/rtdatas?limit=5").await;
@@ -158,7 +162,11 @@ async fn proxy_maps_api_prefixes_without_double_v1() {
 #[tokio::test]
 async fn proxy_converts_query_token_to_bearer_and_strips_it() {
     let (base, log) = spawn_upstream().await;
-    let app = build_router(state_with_bases(fixtures(), &base, &base), vec![]);
+    let app = build_router(
+        state_with_bases(fixtures(), &base, &base),
+        vec![],
+        std::path::PathBuf::from("console.toml"),
+    );
 
     // 无 query token → 原样透传 Authorization 一份
     let resp = app
@@ -204,7 +212,11 @@ async fn proxy_converts_query_token_to_bearer_and_strips_it() {
 
 #[tokio::test]
 async fn unknown_api_prefix_is_404_not_spa_html() {
-    let app = build_router(state(fixtures()), vec![]);
+    let app = build_router(
+        state(fixtures()),
+        vec![],
+        std::path::PathBuf::from("console.toml"),
+    );
     let (s, _, b) = get(app, "/api/unknown/thing").await;
     assert_eq!(s, StatusCode::NOT_FOUND, "未知 /api 前缀不应回落 SPA: {b}");
 }
@@ -213,7 +225,11 @@ async fn unknown_api_prefix_is_404_not_spa_html() {
 
 #[tokio::test]
 async fn admin_serves_index_and_assets_and_spa_fallback() {
-    let app = build_router(state(fixtures()), vec![]);
+    let app = build_router(
+        state(fixtures()),
+        vec![],
+        std::path::PathBuf::from("console.toml"),
+    );
     let (s, _, b) = get(app.clone(), "/").await;
     assert_eq!(s, StatusCode::OK);
     assert!(b.contains("ADMIN"), "root → admin index: {b}");
@@ -235,7 +251,11 @@ async fn admin_serves_index_and_assets_and_spa_fallback() {
 
 #[tokio::test]
 async fn hmi_prefix_serves_its_own_site() {
-    let app = build_router(state(fixtures()), vec![]);
+    let app = build_router(
+        state(fixtures()),
+        vec![],
+        std::path::PathBuf::from("console.toml"),
+    );
     let (s, _, b) = get(app.clone(), "/hmi/").await;
     assert_eq!(s, StatusCode::OK);
     assert!(b.contains("HMI"), "hmi index: {b}");
@@ -246,7 +266,11 @@ async fn hmi_prefix_serves_its_own_site() {
 
 #[tokio::test]
 async fn sim_prefix_serves_its_own_site() {
-    let app = build_router(state(fixtures()), vec![]);
+    let app = build_router(
+        state(fixtures()),
+        vec![],
+        std::path::PathBuf::from("console.toml"),
+    );
     let (s, _, b) = get(app, "/sim/").await;
     assert_eq!(s, StatusCode::OK);
     assert!(b.contains("SIM"), "sim index: {b}");
@@ -254,7 +278,11 @@ async fn sim_prefix_serves_its_own_site() {
 
 #[tokio::test]
 async fn path_traversal_and_methods_are_rejected() {
-    let app = build_router(state(fixtures()), vec![]);
+    let app = build_router(
+        state(fixtures()),
+        vec![],
+        std::path::PathBuf::from("console.toml"),
+    );
     let (s, _, _) = get(app.clone(), "/hmi/../admin/index.html").await;
     assert_ne!(s, StatusCode::OK, "traversal must not escape mount");
     let resp = app
@@ -277,7 +305,11 @@ async fn path_traversal_and_methods_are_rejected() {
 
 #[tokio::test]
 async fn static_etag_304_and_head() {
-    let app = build_router(state(fixtures()), vec![]);
+    let app = build_router(
+        state(fixtures()),
+        vec![],
+        std::path::PathBuf::from("console.toml"),
+    );
     let (s, headers, b) = get(app.clone(), "/hmi/assets/app.js").await;
     assert_eq!(s, StatusCode::OK);
     let etag = headers
@@ -338,7 +370,7 @@ async fn absolute_mounts_are_used_as_is_and_relative_follow_config_dir() {
     mounts.insert("admin".into(), fixtures.join("admin").display().to_string());
     mounts.insert("hmi".into(), fixtures.join("hmi").display().to_string());
     let state = HostState::new(&cfg(mounts), fixtures.join("elsewhere")).unwrap();
-    let app = build_router(state, vec![]);
+    let app = build_router(state, vec![], std::path::PathBuf::from("console.toml"));
     let (s, _, b) = get(app.clone(), "/").await;
     assert_eq!(s, StatusCode::OK, "absolute admin mount: {b}");
     assert!(b.contains("ADMIN"));
@@ -351,7 +383,7 @@ async fn absolute_mounts_are_used_as_is_and_relative_follow_config_dir() {
     mounts.insert("admin".into(), fixtures.join("admin").display().to_string());
     mounts.insert("sim".into(), "sim".into());
     let state = HostState::new(&cfg(mounts), fixtures.clone()).unwrap();
-    let app = build_router(state, vec![]);
+    let app = build_router(state, vec![], std::path::PathBuf::from("console.toml"));
     let (s, _, b) = get(app.clone(), "/sim/").await;
     assert_eq!(
         s,
@@ -371,8 +403,10 @@ async fn shell_page_has_nav_and_iframe() {
             ("管理台".into(), "/".into()),
             ("HMI 组态".into(), "/hmi/".into()),
         ],
+        std::path::PathBuf::from("console.toml"),
     );
-    let (s, _, b) = get(app, "/__shell").await;
+    // 内嵌退路外壳页（无 webapp-host/shell 资产时）；真实宿主外壳页见 shell_page_serves_host_assets。
+    let (s, _, b) = get(app, "/__shell_embedded").await;
     assert_eq!(s, StatusCode::OK);
     assert!(b.contains("<iframe"), "shell must embed iframe: {b}");
     assert!(
@@ -391,7 +425,11 @@ async fn api_proxy_returns_502_when_upstream_down() {
         drop(listener);
         format!("http://{addr}")
     };
-    let app = build_router(state_with_bases(fixtures(), &dead, &dead), vec![]);
+    let app = build_router(
+        state_with_bases(fixtures(), &dead, &dead),
+        vec![],
+        std::path::PathBuf::from("console.toml"),
+    );
     let (s, _, _) = get(app.clone(), "/api/rsiot/api/v1/rtdatas").await;
     assert_eq!(s, StatusCode::BAD_GATEWAY);
     let (s, _, _) = get(app, "/api/sim/features").await;

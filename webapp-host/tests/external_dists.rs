@@ -58,7 +58,11 @@ fn attr_after<'a>(html: &'a str, needle: &str) -> &'a str {
 
 #[tokio::test]
 async fn admin_dist_and_contract_are_served() {
-    let app = build_router(real_state(), vec![]);
+    let app = build_router(
+        real_state(),
+        vec![],
+        std::path::PathBuf::from("console.toml"),
+    );
     let (s, h, html) = get(app.clone(), "/").await;
     assert_eq!(s, StatusCode::OK);
     assert!(html.contains("rs-iot 管理台"), "admin index: {html}");
@@ -92,7 +96,11 @@ async fn admin_dist_and_contract_are_served() {
 
 #[tokio::test]
 async fn hmi_dist_assets_and_models_are_served() {
-    let app = build_router(real_state(), vec![]);
+    let app = build_router(
+        real_state(),
+        vec![],
+        std::path::PathBuf::from("console.toml"),
+    );
     let (s, _, html) = get(app.clone(), "/hmi/").await;
     assert_eq!(s, StatusCode::OK, "/hmi/");
     assert!(html.contains("hmi-studio-v2"), "hmi index: {html}");
@@ -133,7 +141,11 @@ async fn hmi_dist_assets_and_models_are_served() {
 
 #[tokio::test]
 async fn sim_dist_is_rebased_to_sim_and_api_sim() {
-    let app = build_router(real_state(), vec![]);
+    let app = build_router(
+        real_state(),
+        vec![],
+        std::path::PathBuf::from("console.toml"),
+    );
     let (s, _, html) = get(app.clone(), "/sim/").await;
     assert_eq!(s, StatusCode::OK, "/sim/");
     assert!(html.contains("simulator-v2"), "sim index: {html}");

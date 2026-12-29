@@ -1593,6 +1593,7 @@ dependencies = [
  "futures-util",
  "mime_guess",
  "reqwest",
+ "rsiot-desktop-core",
  "serde",
  "serde_json",
  "tokio",

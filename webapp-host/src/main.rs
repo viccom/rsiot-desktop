@@ -31,7 +31,14 @@ async fn main() -> anyhow::Result<()> {
     let listen = config.listen();
     let entries = read_entries(&cfg_path).entries;
     let state = HostState::new(&config, base_dir)?;
-    let app = build_router(state, entries);
+    // `/__ctl/*` 与顶层外壳页要读 **console.toml**（web_entries/app），不是 --config 那份 host.toml。
+    // console.toml 的 [catalog.host] env 把它的绝对路径经 RSIOT_DESKTOP_CONFIG 传进来。
+    let control_cfg = std::env::var("RSIOT_DESKTOP_CONFIG")
+        .ok()
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| cfg_path.clone());
+    let app = build_router(state, entries, control_cfg);
 
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     tracing::info!(listen = %listen, config = %cfg_path.display(), "webapp-host started");

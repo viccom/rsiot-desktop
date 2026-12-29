@@ -13,6 +13,8 @@
 //!
 //! 配置来自 `console.toml`（`[host]` 段，见 `packaging/console.toml`）。
 
+pub mod control;
+
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Component, Path, PathBuf};
@@ -22,7 +24,7 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::any;
+use axum::routing::{any, get};
 use axum::Router;
 use serde::Deserialize;
 
@@ -142,27 +144,88 @@ btn.classList.add('active');}}
 }
 
 /// 构建路由器（测试直接驱动）。
-pub fn build_router(state: Arc<HostState>, entries: Vec<(String, String)>) -> Router {
-    let shell = Arc::new(shell_html(&entries));
+///
+/// `config_path`：`/__ctl/*` 控制面用它读 `console.toml`（桌面壳同源外壳页调 `/__ctl/snapshot` 等）。
+/// `entries` 用于**退路**内嵌外壳页（`/__shell_embedded`，无 shell 目录时使用）。
+pub fn build_router(
+    state: Arc<HostState>,
+    entries: Vec<(String, String)>,
+    config_path: std::path::PathBuf,
+) -> Router {
+    let embedded = Arc::new(shell_html(&entries));
     let st = state.clone();
+    let st_shell = state.clone();
     Router::new()
+        // 宿主同源外壳页（顶层直载；与 HMI/管理台同源 → 无跨站 cookie 问题）。
         .route(
             "/__shell",
+            get(move |req: Request<Body>| {
+                let st = st_shell.clone();
+                async move { shell_page(st, req).await }
+            }),
+        )
+        // 外壳页的静态资产（/__shell/app.js|app.css）：同 handler，按剩余路径取文件。
+        .route(
+            "/__shell/{*rest}",
+            get({
+                let st_assets = state.clone();
+                move |req: Request<Body>| {
+                    let st = st_assets.clone();
+                    async move { shell_page(st, req).await }
+                }
+            }),
+        )
+        // 退路：内嵌简易外壳页（无 webapp-host/shell 资产时）。
+        .route(
+            "/__shell_embedded",
             any(move || {
-                let shell = shell.clone();
+                let embedded = embedded.clone();
                 async move {
                     Response::builder()
                         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
                         .header(header::CACHE_CONTROL, "no-cache")
-                        .body(Body::from(shell.to_string()))
+                        .body(Body::from(embedded.to_string()))
                         .unwrap()
                 }
             }),
         )
+        // 控制面（进程编排，直调 rsiot-desktop-core）。
+        .nest("/__ctl", crate::control::router(config_path))
         .fallback(any(move |req: Request<Body>| {
             let st = st.clone();
             async move { route(st, req).await }
         }))
+}
+
+/// `/__shell` 及其资产：`webapp-host/shell/{index.html,app.js,app.css}`（相对 `[host.mounts].shell`
+/// 或包内 `webapp-host/shell`）。资产缺失时退回落盘内嵌简易页。
+async fn shell_page(st: Arc<HostState>, req: Request<Body>) -> Response {
+    let dir = st.dir("shell").or_else(|| {
+        let guess = st.base_dir.join("shell");
+        guess.is_dir().then_some(guess)
+    });
+    let Some(dir) = dir else {
+        return (StatusCode::NOT_FOUND, "shell assets not found").into_response();
+    };
+    let rel = req.uri().path();
+    let rel = if rel == "/__shell" {
+        "/index.html"
+    } else {
+        rel.strip_prefix("/__shell").unwrap_or(rel)
+    };
+    let rel = rel.trim_start_matches('/');
+    let path = dir.join(rel);
+    match tokio::fs::read(&path).await {
+        Ok(bytes) => {
+            let mime = mime_guess::from_path(&path).first_or_octet_stream();
+            Response::builder()
+                .header(header::CONTENT_TYPE, mime.as_ref())
+                .header(header::CACHE_CONTROL, "no-cache")
+                .body(Body::from(bytes))
+                .unwrap()
+        }
+        Err(_) => (StatusCode::NOT_FOUND, "not found").into_response(),
+    }
 }
 
 /// 按路径段边界剥前缀：`/hmi`/`/hmi/x` 命中，`/hmix` 不命中。返回剩余部分（空或 `/...`）。

@@ -411,7 +411,13 @@ pub fn run() {
                 .and_then(|config| config.host.listen.clone())
                 .map(|listen| format!("http://{listen}"))
                 .unwrap_or_else(|| "http://127.0.0.1:21010".to_string());
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            // 顶层直接加载**宿主同源外壳页** http://<host.listen>/__shell：
+            // 壳（外壳页）与 HMI/管理台内容同源 → SameSite=Lax 会话 cookie 正常发送，SSE 不再 401
+            //（根治「Tauri tauri.localhost + iframe 127.0.0.1」的跨站问题）。
+            let shell_url: tauri::Url = format!("{host_base}/__shell")
+                .parse()
+                .map_err(|e| format!("外壳页地址非法：{e}"))?;
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(shell_url))
                 .title("rs-iot 桌面")
                 .inner_size(900.0, 900.0)
                 .min_inner_size(640.0, 560.0)

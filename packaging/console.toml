@@ -29,6 +29,9 @@ stop_timeout_ms = 8_000
 [catalog.host]
 program = "webapp-host.exe"
 args = ["--config", "{data_dir}/host.toml"]
+# 控制面 /__ctl/* 与顶层外壳页 /__shell 要读 **console.toml**（web_entries / app），
+# 而非 --config 那份 host.toml。{config_path} 由内核展开为 console.toml 绝对路径。
+env = { RSIOT_DESKTOP_CONFIG = "{config_path}" }
 health = "http://127.0.0.1:21010/"
 start_timeout_ms = 20_000
 stop_timeout_ms = 5_000
@@ -73,7 +76,7 @@ simulator_base = "http://127.0.0.1:21030"    # /api/sim/* 反代目标
 admin = "web/admin"    # / 前缀
 hmi = "web/hmi"        # /hmi 前缀（资源本就 /hmi/assets|models）
 sim = "web/sim"        # /sim 前缀（资源 /sim/assets）
-shell = "webapp-host/shell"   # 外壳页（导航 + iframe）
+shell = "shell"   # 宿主同源外壳页（顶层直载；导航 + iframe）
 
 # --- 外壳导航入口（webapp-host 渲染到外壳页顶栏）---
 [[web_entries]]

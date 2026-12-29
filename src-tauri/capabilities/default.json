@@ -1,5 +1,10 @@
 {
+  "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
+  "description": "main 窗口顶层加载宿主同源外壳页（http://127.0.0.1:21010/__shell）——远程 origin 需要 remote.urls 才能用 Tauri 事件桥（shell-open-url）。",
   "windows": ["main", "web"],
+  "remote": {
+    "urls": ["http://127.0.0.1:21010", "http://localhost:21010"]
+  },
   "permissions": ["core:default"]
 }
