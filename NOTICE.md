@@ -7,9 +7,11 @@
 Upstream license: `MIT OR Apache-2.0` (see `simulator-v2/Cargo.toml`).
 
 Local changes: crate renamed `desktop-console-core` -> `rsiot-desktop-core`,
-CLI `consolectl` -> `rsiotctl`, config env `DESKTOP_CONSOLE_CONFIG` ->
-`RSIOT_DESKTOP_CONFIG`, plus rs-iot specific extensions (service catalog,
-first-run config generation, profiles). Original file headers are kept.
+CLI `consolectl` -> `rsiotctl`, config env `DESKTOP_CONSOLE_CONFIG` kept as the
+primary name (legacy `RSIOT_DESKTOP_CONFIG` accepted during the compatibility
+cycle), plus generic extensions (service catalog, profiles, external lifecycle
+hooks, declarative host config). rs-iot specific first-run/seed logic lives in
+`adapters/rsiot/rsiot-init` instead of this core. Original file headers are kept.
 
 ## desktop shell UI (adapted)
 

@@ -1,116 +1,162 @@
-# rsiot-desktop
+# rsiot-desktop —— 通用桌面编排基座
 
-rs-iot 生态的**通用桌面薄客户端**：Tauri 2 壳 + `rsiotctl` CLI + 单口同源 Web 宿主
-`webapp-host`，在桌面内托管三套外置前端（管理台 / HMI / 协议仿真台），以 iframe
-壳丝滑切换（同源 ⇒ 共享登录 cookie 与 SSE）。
+Tauri 2 桌面壳 + 通用编排内核 `rsiot-desktop-core`/`rsiotctl` + 单口同源 Web 宿主
+`webapp-host`。**面向「多前后端分离」的自托管程序**：一个桌面窗口内托管多套外置 Web
+前端（iframe 切换、同源共享登录 cookie 与 SSE），同时编排多个本地后端进程（声明式服务
+目录 + 依赖拓扑 + 健康检查 + PID 归属 + 日志），API 反代与静态挂载全部由 `console.toml`
+声明。
 
-内核 `core/` **vendored 复制**自 `simulator-v2/apps/desktop-console/core`
-（D120/D121/D126，`MIT OR Apache-2.0`，见 `NOTICE.md`），不依赖 simulator-v2 仓库。
+rs-iot 演示包是本基座的第一个**适配包**（不是内核的一部分）：初始化/口令/演示工程播种由
+外部 Go 单二进制 `rsiot-init` 经 `[[hooks]]` 执行；三套前端与九屏种子只是随包资产。
 
 ## 结构
 
-- `core/`：编排内核（Python 无关；生命周期/健康/原子状态/PID 归属/日志 tail/服务目录/首启配置）。
-  - `rsiotctl`：`status|start|stop|snapshot|doctor`。
-- `webapp-host/`：单口同源宿主（替代 rsiot-web）。
-  - `/`→管理台、`/hmi/`→HMI、`/sim/`→仿真器；`/api/rsiot`+`/api/gw/login`→rs-iot 核心；`/api/sim`→仿真器；`/__shell`→外壳页。
-- `web/`：外置前端 dist（`admin/` 管理台、`hmi/` HMI、`sim/` 仿真器副本 + 前缀重定）。
-- `src-tauri/`：Tauri 壳（单实例/单窗口/关窗行为/托盘）。
-- `packaging/console.toml`：唯一配置（服务目录 + host 挂载 + profile + web_entries）；
-  `[app] admin_password = "admin"` = 演示形态固定口令（无随机口令/凭据文件/首启弹窗；删掉则回落到随机口令流程）。
-- `packaging/sync-web.sh`：从各源仓 dist 同步三套外置前端（幂等）。
-- `seed/ninescreen/`：演示工程种子（提交物）：`manifest.json`（7 模型/7 设备/3 实例）+ `screens/`（HMI 九屏画面）。
-  首启 `start` 在核心就绪后由 `rsiotctl` 回放灌库（只补缺不覆盖）；`packaging/gen-seed.sh` 从
-  `simulator-v2/examples/plant-demo-ninescreen.yaml` 与 `hmi-studio-v2/src/screen-assets/*.ts` 重新生成。
-- 便携包布局（2026-12-29 用户裁决）：包根**只留壳** `rsiot-desktop.exe`；`rsiotctl`/`webapp-host`/`rs-iot`/`simulator`
-  全在 `bin/`（将来托管的后台程序同置）；仿真器配置 `simulator/{plant.demo.yaml,scripts/}`（不放 `data/`——那是首启
-  生成目录，删它即重置）；`packaging/verify-package-shape.sh` 锁定该形状。
-- 停止/退出语义（方案 2「常驻控制台」+ 托盘）：面板「停止全部」只停后台进程（rs-iot/仿真器），`webapp-host`
-  常驻不列不停；× = 最小化到托盘（`close_behavior = "tray"`；托盘左键显示/隐藏，右键【显示/隐藏，完全退出】）；
-  面板「完全退出」/ 托盘「完全退出」/ `rsiotctl stop` 才全停。面板按钮走 `POST /__ctl/exit` → 宿主落
-  `<state_dir>/exit.requested` → 壳 500ms 轮询消费 → 与关窗全停同一条 `stop_services(None)` + exit 路径
-  （远程页不能 invoke 自定义命令，不走 Tauri IPC）。内核 `is_resident()` + `status.resident` 是同一判定源。
-- 宿主安全闸（2026-12-29 审查后）：`Host` 白名单防 DNS rebinding；`/__ctl` 变更请求要求同源 `Origin` + JSON 内容类型
-  防 CSRF；`/__shell/*` 与静态挂载同过 `is_safe_rel`；`is_loopback_base` 严格按 `IpAddr::is_loopback` 判定。
-- `packaging/build-package.sh`：组装便携包（可选壳 + `bin/{rsiotctl,webapp-host,rs-iot,simulator}` +
-  打包期门禁：`SIMULATOR_FEATURES`（缺省 `default`）静态核对 `plant.demo.yaml` 的 `drivers.*.protocol` 所需 feature ⊆ 声明面——
-  本机跑不了 .exe，运行期「driver … is not compiled in」只能靠这条提前拦（2026-12-29 Windows 实测踩到）；
-  `web/` + `console.toml` + `portable.marker` + `simulator/`（九屏演示模型 + Lua）+ `seed/` + `buildinfo.txt` 逐文件 sha256；可选 `--zip`；
-  包内 `rsiotctl doctor` 门禁）。
-- `packaging/build-tauri-linux.sh` / `build-tauri-windows.sh`：Docker / cargo-xwin 构建壳。
+- `core/`：业务无关的编排内核（生命周期/健康/原子状态/PID 归属/日志 tail/服务目录/
+  `[[hooks]]`/profile/`[vars]` 透传）。
+  - `rsiotctl`：`status|start|stop|hooks|hook|profile|catalog|doctor|snapshot`。
+- `webapp-host/`：单口同源宿主：声明式静态挂载 + 声明式反代 + `/__shell` 外壳页 +
+  `/__ctl/*` 控制面 + 本机安全闸。
+- `src-tauri/`：Tauri 壳（单实例/单窗口/托盘/三种关窗语义），标题、图标、窗口尺寸、
+  网页顶栏开关与文案全部来自配置。
+- `adapters/rsiot/rsiot-init/`：rs-iot 适配包的初始化程序（Go，标准库，静态单二进制）。
+- `packaging/`：rs-iot 便携包组装、Tauri 壳构建、外置前端同步、交付字节门禁。
+- `seed/ninescreen/`：演示工程种子（7 模型 / 7 设备 / 3 采集实例 / 9 张 HMI 画面）。
 
-## 前端外置（T4/T5）
+## 配置 v2（唯一事实源：`console.toml`）
 
-```bash
-./packaging/sync-web.sh   # 重打包各前端后重跑；Rust 无需重编
+```toml
+[app]
+title = "My Console"          # 窗口标题 / 托盘 tooltip / 网页顶栏同源
+icon = "brand/icon.png"       # 可选：窗口 + 托盘图标（PNG/ICO）
+close_behavior = "tray"       # keep | stop | tray
+[app.window]                  # 可选：窗口尺寸（缺省 900×900 / 最小 640×560）
+width = 1200
+height = 800
+
+[shell]                       # 网页顶栏（菜单栏）开关
+show_title = true
+show_nav = true
+show_profile = true
+show_services = true
+show_exit = true
+[shell.labels]                # 顶栏/托盘文案覆盖（缺省有通用文案）
+start = "启动"
+stop = "停止全部"
+
+[[services]]                  # 任意被托管进程：program/args/cwd/env/depends_on/health/...
+id = "backend"
+program = "bin/backend"
+health = "tcp://127.0.0.1:21100"
+
+[[hooks]]                     # 外部生命周期钩子（语言无关）：pre/post start/stop
+id = "init"
+stage = "pre_start"
+program = "bin/init"
+args = ["init"]
+required = true
+
+[host]
+listen = "127.0.0.1:21010"
+api_prefixes = ["/api"]
+[host.upstreams]              # 任意命名上游
+backend = "http://127.0.0.1:21100"
+
+[[host.static]]               # 任意多个静态挂载（最长前缀 + SPA 开关）
+mount = "/"
+dir = "web/admin"
+spa = true
+
+[[host.proxy]]                # 任意多条反代（顺序匹配；prefix/exact + strip/add_prefix）
+mount = "/api"
+upstream = "backend"
+strip = "/api"
+
+[[web_entries]]               # 外壳页导航（相对 url 以 [host].listen 补全）
+id = "main"
+title = "控制台"
+url = "/"
+service = "backend"
+default = true
+
+[profile.remote]              # 本地/远端上游切换（可覆盖 [host.upstreams] 并 skip 服务）
+skip = ["backend"]
+[profile.remote.upstreams]
+backend = "http://10.0.0.1:21100"
+
+[vars]                        # 对 core 不透明的扩展配置（适配脚本从钩子上下文读取）
 ```
 
-| 挂载 | 源（默认） | 宿主内前缀 | API 反代 |
-|---|---|---|---|
-| `/` → `web/admin` | `rs-iot/frontend-v2/dist` | 原样（构建期已设 `/api/rsiot/api/v1` + `/api/gw/login`） | `/api/rsiot/*` → 核心 `/api/v1/*`；`/api/gw/login` → `/api/v1/user/login` |
-| `/hmi/` → `web/hmi` | `hmi-studio-v2/dist` | 原样（`base=/hmi/`，资源 `/hmi/assets`、`/hmi/models`） | 同上 |
-| `/sim/` → `web/sim` | `simulator-v2/crates/simulator/web` | 副本重定 `/assets/`→`/sim/assets/`、`/api/v1/`→`/api/sim/`、`/simulator`→`/sim` | `/api/sim/<rest>` → simulator `/api/v1/<rest>` |
+完整示例（rs-iot 适配包）见 `packaging/console.toml`。所有配置段 `deny_unknown_fields`，
+未知键加载期 fail-fast。
 
-`webapp-host` 每次请求现读磁盘（`no-cache` + ETag/304），改 dist 即生效；未知 `/api/*` 404。
-独立部署（非桌面）对应能力：`rsiot-web` 支持 `dist` / `RSIOT_WEB_DIST` 外置目录（缺省内嵌
-`frontend-v2/dist`）；`simulator-v2` 支持 `rest.console_dir` 外置控制台（缺省内嵌）。
+## 钩子契约（外部初始化/清理）
 
-## 首启、数据目录与 CLI
+`[[hooks]]` 在 start/stop 的对应阶段按声明顺序执行，输入为 env + `<state_dir>/hook-context.json`
+（`config_path/data_dir/state_dir/log_dir/profile/host_base/upstreams/vars`），
+输出按行进入进度与 `<log_dir>/hooks/<id>.log`；`required = true`（缺省）失败会阻断/收尾失败，
+`required = false` 只告警。钩子可用任意语言/程序（示例：Go `rsiot-init`）。
+
+## CLI
 
 ```bash
-rsiotctl init [--show-password]   # 首启生成（幂等）：rs-iot.toml / host.toml / credentials.json(0600)
-rsiotctl doctor [--json]          # 自检：配置 / profile / 数据目录 / 程序 / 端口 / 可写性（问题 → 退出码 3）
-rsiotctl start [id...]            # 不点名只起核心链；可选程序（required=false）与 profile skip 的服务须显式点名（skip 者报错）
-rsiotctl stop [id...]             # 不点名停止全部
-rsiotctl profile [name]           # 查看 / 切换 profile：重写 host.toml 的 rsiot_base、停掉 skip 的服务并重启宿主
-rsiotctl catalog [--json]         # 列出 [catalog] 服务模板、启用状态与引用实例
 rsiotctl status [--json] | snapshot
+rsiotctl start [id...]        # 不点名只起核心链；可选程序须显式点名
+rsiotctl stop [id...]         # 不点名停止全部
+rsiotctl hooks [--json]       # 列出钩子
+rsiotctl hook <id>            # 单跑一个钩子（取编排锁）
+rsiotctl profile [name]       # 查看/切换 profile（重载上游覆盖，重启 reload_on_profile 服务）
+rsiotctl doctor [--json]      # 配置/程序/端口/钩子程序/可写性（退出码 3 = 有问题）
+rsiotctl catalog [--json]
 ```
 
 退出码：`0` 成功 · `2` 用法/配置错误 · `3` 运行失败或 doctor 发现问题。
 
-**服务目录（catalog，D9）**：`[catalog.<name>]` 是随包内置的模板（program/args/health/timeout/required +
-`enabled`），`[[services]]` 用 `template = "<name>"` 引用，实例只写 id/name 与覆盖项（非空字段覆盖模板）。
-`packaging/console.toml` 的 rsiot/host/simulator 全部走模板；引用不存在或 `enabled = false` 的模板在加载期报错。
-所有配置段未知键一律 fail-fast。
+## rs-iot 适配包（本仓当前发布的便携包）
 
-**profile（D6）**：`[profile.local|remote]` 各含 `rsiot_base` 与 `skip`（remote 跳过本地核心 `rsiot`）。
-活动 profile：env `RSIOT_DESKTOP_PROFILE` > `<state_dir>/profile` 文件 > `[app].default_profile` > `local`。
-`rsiotctl profile remote`（或壳顶栏下拉）会停掉被跳过且在跑的本地核心、按新基址重写 `host.toml`、重启宿主；
-远端核心不做本机首启口令轮换。切回 local 时核心链自动重新拉起。
+- `packaging/console.toml`：v2 配置实例（三前端 + 两上游 + 三条钩子 + `[vars.rsiot]`）。
+- `bin/rsiot-init init`：生成 `data/rs-iot.toml`（强随机 JWT、loopback、lux/log/mqtt）与
+  `credentials.json`（0600；`[vars.rsiot].admin_password` 非空时不写凭据，走固定口令模式）。
+- `bin/rsiot-init secure-admin`：固定口令就位 / 随机口令轮换（仅回环核心）。
+- `bin/rsiot-init seed`：按 `seed/*/manifest.json` 幂等灌入模型/设备/实例/画面（只补缺不覆盖）。
+  手动重跑：`bin/rsiot-init seed` 或 `rsiotctl hook rsiot-seed`。
 
-- 数据目录（D4）：包根有 `portable.marker` → `./data`；否则 per-user（Linux
-  `$XDG_DATA_HOME|~/.local/share/rsiot-desktop`，Windows `%LOCALAPPDATA%\rsiot-desktop`）。
-- `console.toml` 开启 `[app] first_run = true` 后，`start` 会先幂等生成核心/宿主配置
-  （强随机 `jwt_secret`、loopback、`mqtt.host=""`、随机 admin 口令），服务 `args`/`env`
-  中的 `{data_dir}` 在启动前替换为实际目录。
-- 便携包放 `portable.marker` 即可整包免安装；桌面壳首次启动弹出初始口令，勾选已改密后删除凭据文件。
+## 破坏性变更（相对上一版 rs-iot 专用形态）
 
-## 构建
+1. `[app] first_run` / `admin_password` / `seed_required` **移除**（加载报错并给出迁移提示）；
+   初始化改由 `[[hooks]]` + 适配脚本完成，固定口令迁到 `[vars.rsiot]`。
+2. `rsiotctl init|secure-admin|demo` **移除**：改由 `rsiot-init init|secure-admin|seed`
+   或 `rsiotctl hook <id>`。
+3. `[host] rsiot_base/simulator_base/mounts` 与 `[rsiot]`：**自动翻译**为本版本的
+   `[host.upstreams]`/`[[host.static]]`/`[[host.proxy]]`/`[vars.rsiot]`（兼容层保留一个发布
+   周期，后续版本移除；新配置请直接使用 v2 键）。
+4. `UiSnapshot.rsiot_base` → `upstreams` 映射；`ProfileSwitchReport.host_rewritten` 移除
+   （不再生成/改写 `host.toml`，宿主直读 `console.toml`）。
+5. 默认状态目录 / per-user 数据目录改为通用名（`.desktop-console` / `desktop-console`）；
+   旧目录（`.rsiot-desktop` / `rsiot-desktop`）存在时自动沿用。
+
+## 构建与门禁
 
 ```bash
-cargo test -j 2 -p rsiot-desktop-core -p webapp-host   # 内核 + 宿主
+cargo test -j 2 -p rsiot-desktop-core -p webapp-host
 cargo clippy -j 2 -p webapp-host -p rsiot-desktop-core --all-targets -- -D warnings
-# 内核/测试的 Windows 目标静态检查（交叉无需 GUI 库）
 cargo clippy -j 2 -p rsiot-desktop-core --target x86_64-pc-windows-msvc --all-targets -- -D warnings
-# 壳（需 Tauri/GUI 依赖）：
-./packaging/build-tauri-windows.sh   # cargo xwin → target/tauri-windows/x86_64-pc-windows-msvc/release/rsiot-desktop.exe
-./packaging/build-tauri-linux.sh     # Docker（WebKitGTK）→ target/tauri-linux/release/rsiot-desktop
-./packaging/build-package.sh --platform linux|windows [--zip]
+(cd adapters/rsiot/rsiot-init && go test ./... && go vet ./...)
+# 外壳页 e2e（Playwright；缺失则 SKIP）
+node webapp-host/tests/e2e/shell_nav.mjs && node webapp-host/tests/e2e/bootstrap.mjs
+# 壳（Linux 走 Docker/WebKitGTK；Windows 走 cargo-xwin）
+./packaging/build-tauri-linux.sh
+./packaging/build-tauri-windows.sh
+# 便携包（Linux/Windows）
+packaging/build-package.sh --platform linux|windows [--zip]
 ```
 
-Windows 侧前置（脚本会逐项检查并给指引）：`cargo install cargo-xwin`、
-`rustup target add x86_64-pc-windows-msvc`、`llvm-rc`（`apt install lld-18` 后链名）——
-Tauri 的 `embed-resource` 需要资源编译器；`ring`（宿主 reqwest→rustls）也必须走 xwin，
-直接用 `cargo clippy --target x86_64-pc-windows-msvc -p webapp-host` 会因
-“GNU compiler is not supported for this target” 失败，属预期。
-产物只依赖系统 DLL（无 `WebView2Loader.dll`），目标机需安装 WebView2 Runtime。
+Windows 前置：`cargo install cargo-xwin`、`rustup target add x86_64-pc-windows-msvc`、
+`llvm-rc`（`apt install lld-18` 后链名）；目标机需 WebView2 Runtime。产物只依赖系统 DLL。
 
-## 状态
+## 状态（2026-12-29）
 
-门禁（2026-12-29 实测）：`cargo test` 85 通过 / 0 失败；Windows 目标 clippy 通过；
-Windows 壳经 `cargo xwin` 交叉构建成功（`rsiot-desktop.exe`，PE32+，仅依赖系统 DLL）。
-T1（内核复制+服务目录 catalog）、T2（首启配置/凭据/占位符/口令轮换）、T3（单口宿主 `webapp-host`）、
-T4（前端外置 + dist 复制重定）、T5（`rsiot-web` 可选外置 dist）、T6（CLI 契约 + doctor +
-退出码）、T7（单窗口壳：iframe 切换 / 服务抽屉 / 首启凭据弹窗 / profile 下拉；真机断言待做）、
-D6（profile 切换）、D9（catalog 模板）、T8（打包脚本 + Linux 真实栈联调；Windows 真机待做）已落地；
-见 `rs-iot/docs/designs/2026-12-28-thin-client-a-plan.md`（`TCA`）。
+- P1（webapp-host 声明式路由）、P2（core 通用化 + hooks）、P3（Go `rsiot-init` + 打包）、
+  P4（壳参数化）已落地；P1–P3 已提交在 `feat/generic-desktop-base`，P4 见同分支后续提交。
+- 兼容翻译层按设计保留一个发布周期（P5 移除）。
+- 设计文档：`docs/2026-12-29-generic-desktop-base-design.md`；实施计划与验收表：
+  `docs/plans/2026-12-29-generic-desktop-base.md`。

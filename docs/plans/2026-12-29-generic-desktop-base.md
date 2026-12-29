@@ -762,6 +762,9 @@ Expected: 成功。检查 `cargo metadata` 中 tauri 已带 image feature。
 
 ### Task 5.1: 移除兼容翻译层（发布一个周期后）
 
+> **本周期不做**：按设计 §8.4，旧配置/旧 env/旧目录名的兼容翻译需保留一个发布周期；
+> 本版继续保留并用测试锁定（见验收表第 799 项），下个版本再移除。
+
 **Files:** `core/src/lib.rs`（删旧 `HostConfig` 字段、`RsiotPassthrough` 兼容、旧 env 别名、旧目录名沿用、`first_run` 迁移错误字段）、`webapp-host/src/main.rs`（旧 env）、对应测试
 **Step 1:** 用 `rg -n "rsiot_base|simulator_base|RSIOT_DESKTOP_CONFIG|RSIOT_HOST_CONFIG|first_run|seed_required|admin_password" core/src webapp-host/src src-tauri/src` 列出残留并逐个清除。
 **Step 2:** `cargo test` 全绿；**Step 3:** Commit: `refactor: 移除配置/环境变量兼容层（v2 稳定）`。
@@ -790,10 +793,10 @@ packaging/build-package.sh --platform windows --zip
 
 ## 验收检查表（全部完成才算 Done）
 
-- [ ] `core/tests/generic_config.rs`：不含 rs-iot 词的配置能 start/stop/status + 钩子 + 静态/反代（设计 §10.3 G1）。
-- [ ] `rg -i "rsiot|rs-iot|devmodel|ninescreen" core/src webapp-host/src src-tauri/src` 在通用层仅剩 crate/env 名与迁移错误文案（设计 §2.2 边界）。
-- [ ] 新增第 4 个静态挂载 / 第 3 个上游仅改 `console.toml`（host 集成测试）。
-- [ ] rs-iot 三件套迁移：Go 单测全绿；`rsiot_stack`/`seed_provision` 门控真栈通过；7 模型/7 设备/3 实例/9 画面。
-- [ ] 壳参数化：title/icon/window/`[shell]` 生效；capabilities 端口通配验证或退路记录。
-- [ ] `verify-package-shape.sh` 更新后交付门禁通过（含 `rsiot-init` 新鲜度）。
-- [ ] 旧配置兼容矩阵（设计 §8.1）有用例覆盖；破坏性变更写入提交信息与 README。
+- [x] `core/tests/generic_config.rs`：不含 rs-iot 词的配置能 start/stop/status + 钩子 + 静态/反代（设计 §10.3 G1；路由侧由 `webapp-host/tests/routes.rs` 同构配置覆盖）。
+- [x] `rg -i "rsiot|rs-iot|devmodel|ninescreen" core/src webapp-host/src src-tauri/src` 在通用层仅剩 crate/env 名、兼容翻译层与迁移错误文案（设计 §2.2 边界；兼容层按 §8.4 保留一个周期）。
+- [x] 新增第 4 个静态挂载 / 第 3 个上游仅改 `console.toml`（`webapp-host/tests/routes.rs::fourth_static_mount_and_third_upstream_are_config_only`）。
+- [x] rs-iot 三件套迁移：Go 单测全绿；`rsiot_stack`/`seed_provision` 门控真栈通过（ninescreen 种子 7 模型/7 设备/3 实例/9 画面）。
+- [x] 壳参数化：title/icon/window/`[shell]` 生效（core 契约测试 + 外壳页 e2e + Linux/Windows 壳构建通过）；capabilities 端口通配已用 urlpattern 0.6 验证（`http://127.0.0.1:*` 匹配任意端口）；**Windows 真机未验**。
+- [x] `verify-package-shape.sh` 更新后交付门禁通过（Windows 便携包：形状/新鲜度/标记/`rsiot-init` 全 ok；Windows 包内 doctor 需真机）。
+- [x] 旧配置兼容矩阵（设计 §8.1）有用例覆盖（host/profile/app/rsiot/env 别名）；破坏性变更写入 README 与提交信息。
