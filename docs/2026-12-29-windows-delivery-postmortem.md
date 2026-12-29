@@ -2,6 +2,7 @@
 
 > 状态：已落盘（复盘）。范围：九屏演示工程进 Windows 便携包 → 用户真机连续反馈 4 轮 → 修复。
 > 关联：规划 `rs-iot/docs/designs/2026-12-28-thin-client-a-plan.md`（TCA）；规范 `~/.agents/skills/tauri-thin-client/SKILL.md`。
+> 第二轮（同日下午）：按用户要求根治跨站（P0）→ 连环暴露 4 个回归/死锁 → 全部修复并经用户 Windows 真机复测「之前的问题都解决」。见 §七。
 
 ## 摘要
 
@@ -91,9 +92,9 @@
 
 ## 五、未落地 / 建议（下一轮）
 
-1. **根治跨站**：壳顶层改 `WebviewUrl::External("http://127.0.0.1:21010/__shell")`，消除双 origin；`?token=` 兜底随之可撤。**优先级最高**。
+1. ~~**根治跨站**：壳顶层改 `WebviewUrl::External("http://127.0.0.1:21010/__shell")`，消除双 origin；`?token=` 兜底随之可撤。~~ **已完成（8fc5b31 + 后续，见 §七）**。
 2. **真机验收自动化**：把 §六断言集（至少：三入口可渲染 + 数据/SSE 不断 + 新标签打开画面 + 关窗行为）写成 Windows UIA 脚本，**纳入发布门禁**；发布前必跑一次真机冒烟。
-3. **把「跨站 origin 模型」固化为本机 e2e**：现在能复现 #8，应常驻 CI，别只在关键节点临时做。
+3. **把「跨站 origin 模型」固化为本机 e2e**：现在能复现 #8，应常驻 CI，别只在关键节点临时做。**已补** `webapp-host/tests/e2e/{shell_nav,bootstrap}.mjs`（见 §七）。
 4. **发布清单**：解压 → 双击 → 断言三入口 + 数据，作为交付定义的一部分。
 
 ## 六、残留风险
@@ -101,3 +102,45 @@
 - 本机仍**无法执行 `.exe`**（无 Wine）：Windows 运行期行为只能靠 真机 UIA 或 二进制静态核对；后者我已加门禁，前者仍未自动化。
 - `?token=` 兜底把镜像 token 放进了 URL（宿主/核心日志/历史可能记录）。**根治跨站后应移除**。已确认核心忽略该参数、宿主把它转 `Authorization`，且同浏览器直连被上游忽略，但仍是权宜。
 - 演示形态固定 `admin/admin` 仅适用于**测试/演示**；对外发布需换强口令（删 `[app] admin_password` 即回落安全流程）。
+
+---
+
+## 七、第二轮：根治跨站（P0）与连锁暴露（2026-12-29 下午）
+
+> 触发：用户要求「根治跨站」P0（壳顶层直载宿主页面），并追问「云端市场 Hub 不可达」。
+> 结果：用户 Windows 真机复测「之前的问题都解决」。本轮共 6 个提交（`8fc5b31` → `3bb12d5`）。
+
+### 7.1 做了什么
+
+| 提交 | 改动 | 性质 |
+|---|---|---|
+| `8fc5b31` | 外壳页改由 `webapp-host` **同源托管** `/__shell`（包内 `shell/`）+ 控制面 `/__ctl/*`（`webapp-host/src/control.rs`，直调 `rsiot-desktop-core`）；Tauri `main` 顶层 `WebviewUrl::External("http://<host.listen>/__shell")`；`capabilities` 加 `remote.urls`；`{config_path}` 占位符 → `RSIOT_DESKTOP_CONFIG`；`[host.mounts].shell`；外壳页 `fetch('/__ctl/*')` 取代 Tauri `invoke`。同提交修 Hub/DMP：`[rsiot]` 透传顶层键 + **已存在的 `rs-iot.toml` 也幂等合并补齐** | 根治 + 修复 |
+| `39e045a` | HMI 运行页几秒后被弹回画面列表：外壳页 5s 状态轮询 `renderEntries()` 无条件 `showEntry(cur)` 改 `iframe.src` → 拆 `loadEntry` / `renderEntries` | 回归修复 |
+| `08f62f0` | `loadEntry` 补「同 URL 不重设 src」（点当前 tab 不重载，避免丢 HMI 编辑器未保存状态） | 回归修复 |
+| `b0cd2b3` | 冷启动「127.0.0.1 拒绝连接」：窗口先载**内嵌引导页** `bootstrap.html`（`tauri.localhost`）→ invoke 拉起核心链 → 宿主健康后 `enter_shell` 顶层导航到 `/__shell?booted=1`（外壳页识别后不重复 start） | 回归修复 |
+| `c4d9902` | 外壳页「停止全部」不再自停 `webapp-host`（否则页面所在服务被停 → 界面失联、无法再启动）；改停其余服务，彻底停止走 `rsiotctl stop` / 关窗 | 回归修复 |
+| `3bb12d5` | `README-WINDOWS.txt` 同步「停止全部」语义 | 文档 |
+
+### 7.2 本轮踩的坑（都是「修一个、带出下一个」）
+
+1. **冷启动鸡生蛋死锁（最典型）**：把顶层改成直载 `http://127.0.0.1:21010/__shell`，但 21010 的 `webapp-host` 正是壳要启动的服务——窗口先加载必失败，页面加载不了又无法触发启动。**教训：把 UI 搬到「由自己启动的服务」上时，必须保留一个不依赖该服务的引导面**（本机内嵌页），由它起服务、服务健康后再导航到同源页面。
+2. **状态刷新误伤导航**：5s 轮询重建 tab 时顺手重设了 `iframe.src`，把 `window.open` 深链（viewer）打回入口根。**教训：轮询/状态刷新只许改「展示」，绝不许改「导航」；导航是用户动作的专属职责。**
+3. **自依赖的「停止全部」**：停止列表包含承载页面自身的 `webapp-host`，点下去界面就失联。**教训：控制面所在进程不能被它自己的「停止」操作包含。**
+4. **配置读错文件**：`webapp-host` 的 `--config` 是 `host.toml`，而 `/__ctl/*` 需要 `console.toml`（`web_entries` / `app`）→ 用 `RSIOT_DESKTOP_CONFIG`（`{config_path}` 展开）区分两份配置。**教训：一个进程读两份配置时，入口必须显式命名，不能靠「同一个 --config」猜。**
+5. **打包门禁误判**：`webapp-host/assets/shell/*` 是运行时从磁盘读的纯资产、不入 exe，按整目录比新鲜度会误判；改为比 `src/` + 新增「包内 shell 资产 == 源码」字节核对，且壳 exe 新鲜度也对照内嵌外壳资产。
+6. **旧版残留**：`dist/` 里叠了 4 个版本（含 2 个有问题），用户明确要求「有问题的版本无需保留，直接删除」。**教训：交付区只留当前可测版本；被取代的版本删掉，避免误用。**
+
+### 7.3 收获（可复用的资产）
+
+- **回归测试**：`webapp-host/tests/e2e/shell_nav.mjs`（真实外壳资产：深链 6.5s 不被轮询打回、切 tab 仍工作）、`webapp-host/tests/e2e/bootstrap.mjs`（stub `__TAURI__`：冷启动 / 已就绪 / `?booted=1` 不重复 start）；`control.rs` 单测锁定「stop 目标不含 webapp-host」。
+- **打包门禁增强**：壳 exe 新鲜度对照 `webapp-host/assets/shell`；`shell/` 资产与源码字节一致；`SIMULATOR_FEATURES` 静态门禁。
+- **可复用的设计结论**：
+  - 桌面壳要同源，就必须让**顶层页面**与 iframe 同源（宿主托管），而不是靠 iframe 跨站 + token 兜底。
+  - 同源外壳页的控制面走 HTTP（`/__ctl/*`）比 Tauri `invoke` 更简单，但**引导阶段**仍需内嵌页 + `invoke`，两者分工要清晰。
+  - 「启动 → 健康 → 导航」是一个显式状态机，不能隐含在页面加载顺序里。
+
+### 7.4 最终验证
+
+- 用户 Windows 真机复测：冷启动、三入口、HMI 九屏、viewer 深链、SSE 实时数据、云端市场均正常，「之前的问题都解决」。
+- 本机门禁：`cargo test -p rsiot-desktop-core -p webapp-host` 18 套件全绿、`clippy -D warnings` 干净、两个 e2e PASS、`verify-package-shape.sh` 全 ok。
+- 当前归档：`dist/rsiot-desktop/20261229-3bb12d5-bootfix-ninescreen/`（旧版已删，只留本版）。
