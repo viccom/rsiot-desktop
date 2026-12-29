@@ -20,14 +20,20 @@
     for (var i = 0; i < snapshot.web_entries.length; i += 1) if (snapshot.web_entries[i].default) return snapshot.web_entries[i];
     return snapshot.web_entries.length ? snapshot.web_entries[0] : null;
   }
-  function showEntry(entry) {
+  function setActiveTab(id) {
+    document.querySelectorAll('#entries button').forEach(function (b) { b.classList.toggle('active', b.dataset.id === id); });
+  }
+  // 真正导航到某入口（用户点 tab / auto_open）。只在此处改 iframe.src。
+  function loadEntry(entry) {
     if (!entry) return;
     currentEntryId = entry.id;
-    var f = $('frame'); $('placeholder').hidden = true;
-    if (f.getAttribute('src') !== entry.url) f.src = entry.url;
-    document.querySelectorAll('#entries button').forEach(function (b) { b.classList.toggle('active', b.dataset.id === entry.id); });
+    $('placeholder').hidden = true;
+    $('frame').src = entry.url;
+    setActiveTab(entry.id);
   }
-  function openEntry(entry) { showEntry(entry); }  // 同源宿主直接切 iframe（服务就绪由状态控制禁用）
+  // 状态轮询每 5s 调一次：只重建 tab 与高亮，**绝不**改 iframe.src。
+  // 旧实现无条件 showEntry(cur)，会把 iframe 内部深链（shell-open-url 打开的 /hmi/view/x）
+  // 每 5s 打回入口根 URL —— HMI 运行页几秒后被弹回画面列表的根因（2026-12-29）。
   function renderEntries() {
     var host = $('entries'); host.innerHTML = '';
     if (!snapshot) return;
@@ -38,16 +44,12 @@
       b.disabled = !ok; b.dataset.id = entry.id; b.textContent = entry.title;
       b.title = entry.url + (ok ? '' : '（服务未就绪）');
       b.classList.toggle('active', entry.id === currentEntryId);
-      b.onclick = function () { openEntry(entry); };
+      b.onclick = function () { loadEntry(entry); };
       host.appendChild(b);
     });
     var entry = defaultEntry();
     var entryReady = entry && (!entry.service || ready[entry.service]);
-    if (snapshot.auto_open && !autoOpened && entryReady) { autoOpened = true; showEntry(entry); }
-    if (currentEntryId) {
-      var cur = snapshot.web_entries.filter(function (e) { return e.id === currentEntryId; })[0];
-      if (cur && (!cur.service || ready[cur.service])) showEntry(cur);
-    }
+    if (snapshot.auto_open && !autoOpened && entryReady) { autoOpened = true; loadEntry(entry); }
   }
   function renderServices() {
     var host = $('service-rows'); host.innerHTML = '';

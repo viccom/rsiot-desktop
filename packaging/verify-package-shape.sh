@@ -40,9 +40,22 @@ check_marker() {
 
 check_fresh "rsiot-desktop$EXT" "$ROOT/src-tauri" "壳"
 check_fresh "rsiotctl$EXT" "$ROOT/core" "rsiotctl"
-check_fresh "webapp-host$EXT" "$ROOT/webapp-host" "webapp-host"
+# 新鲜度只比 **Rust 源码**：webapp-host 的 assets/shell/* 是运行时从磁盘 shell/ 目录读的
+# 纯资产（无 include_str/include_bytes，不入 exe），拿它比 exe mtime 会误判"复用过期产物"。
+# 资产的"字节 = 源码"由下方 check_content 单独锁定。
+check_fresh "webapp-host$EXT" "$ROOT/webapp-host/src" "webapp-host"
 check_fresh "bin/rs-iot$EXT" "$WS/rs-iot/src" "rs-iot 核心"
 check_fresh "bin/simulator$EXT" "$WS/simulator-v2/crates" "simulator"
+check_content() {
+  local art="$1" src="$2" what="$3"
+  [[ -f "$PKG/$art" ]] || { echo "缺文件 $art" >&2; fail=1; return; }
+  [[ -f "$src" ]] || { echo "skip $what（源不在 $src）"; return; }
+  if cmp -s "$PKG/$art" "$src"; then echo "ok   $art == $what"
+  else echo "FAIL $art 与源码 $src 不一致（交付字节 ≠ 源码字节）" >&2; fail=1; fi
+}
+
+check_content "shell/app.js" "$ROOT/webapp-host/assets/shell/app.js" "外壳页 app.js"
+check_content "shell/index.html" "$ROOT/webapp-host/assets/shell/index.html" "外壳页 index.html"
 check_marker "rsiotctl$EXT" "admin_password" "core admin_password 字段"
 check_marker "bin/rs-iot$EXT" "iec104Client" "rs-iot iec104 插件（全采集档才编入）"
 grep -q "hmi-nine-screen-demo" "$PKG/plant.demo.yaml" && echo "ok   plant.demo.yaml ← 九屏" || { echo "FAIL plant.demo.yaml 非九屏" >&2; fail=1; }
