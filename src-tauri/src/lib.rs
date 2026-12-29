@@ -13,9 +13,10 @@
 //! 在用户勾选「已改密」后删除 `credentials.json`。固定口令形态（`[app] admin_password`，
 //! 演示便携包）没有凭据文件、不弹口令框——`initial_credentials` 直接返回 None。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use rsiot_desktop_core::web_origin::same_web_origin;
 use rsiot_desktop_core::first_run;
@@ -127,6 +128,32 @@ fn try_begin(app: &tauri::AppHandle, kind: &str, message: impl Into<String>) -> 
 
 fn config_path() -> Result<PathBuf, String> {
     resolve_config_path(None, false)
+}
+
+/// 关窗全停（`close_behavior = stop`）。
+///
+/// 内核的编排锁是 fail-fast 的：用户刚在面板点过「启动核心链」/「停止全部」时，宿主进程正持锁
+/// 跑任务，这时 `stop_services` 会立刻报「另一个编排器正在运行」。旧代码 `let _ =` 吞掉这个错
+/// 再 `exit(0)`，结果是**窗口没了、后台还在跑**（2026-12-29 复审发现）。对这一个瞬时错误做有界
+/// 重试等锁释放；其它错误原样返回，由调用方记录（仍退出，但不再静默）。
+fn stop_all_before_exit(
+    path: &Path,
+    mut progress: impl FnMut(Progress),
+) -> Result<(), String> {
+    const LOCK_BUSY: &str = "另一个编排器正在运行";
+    const RETRY_EVERY: Duration = Duration::from_millis(500);
+    // 上限取最坏情况：一条核心链 start 的超时之和（30+30+20s）再留余量。
+    const RETRY_DEADLINE: Duration = Duration::from_secs(120);
+    let deadline = Instant::now() + RETRY_DEADLINE;
+    loop {
+        match stop_services(path, None, &mut progress) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.contains(LOCK_BUSY) && Instant::now() < deadline => {
+                std::thread::sleep(RETRY_EVERY);
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// 宿主基址（host.toml 的 [host].listen）——同源判断基准，也是引导页就绪后
@@ -483,13 +510,21 @@ pub fn run() {
                 task.begin("stop", "关闭窗口：正在停止后台服务…")
             });
             tauri::async_runtime::spawn_blocking(move || {
-                if let Ok(path) = config_path() {
-                    let handle = handle.clone();
-                    let _ = stop_services(&path, None, &mut |progress| {
-                        report(&handle, &progress, false);
-                    });
+                let outcome = match config_path() {
+                    Ok(path) => {
+                        let handle = handle.clone();
+                        stop_all_before_exit(&path, move |progress| {
+                            report(&handle, &progress, false);
+                        })
+                    }
+                    Err(error) => Err(error),
+                };
+                match outcome {
+                    Ok(()) => update_task(&handle, |task| task.finish(true, "服务已停止，正在退出")),
+                    Err(error) => update_task(&handle, |task| {
+                        task.finish(false, format!("停止后台服务失败（窗口仍将退出）：{error}"))
+                    }),
                 }
-                update_task(&handle, |task| task.finish(true, "服务已停止，正在退出"));
                 handle.exit(0);
             });
         });

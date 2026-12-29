@@ -257,6 +257,11 @@ connection refused。用户面对一个看起来正常、实际全死的界面�
   `bin/` → 包根能找到 `console.toml`。
 - **没按用户举例放 `data/`**：`data/` 是首启生成目录，README 约定「删 data/ 可重置」；把仿真器配置塞进去，
   用户一次重置就把仿真器搞坏。改放 `simulator/`，归属也 clearer。
+- **壳** `src-tauri/src/lib.rs`：关窗全停加 `stop_all_before_exit()`。复审发现的竞态——内核编排锁是
+  fail-fast（`OrchestratorLock::acquire`：锁被活进程持有 → 立即 `Err("另一个编排器正在运行…")`），
+  用户刚在面板点过「启动核心链」/「停止全部」就关窗时，宿主正持锁跑任务；旧代码 `let _ = stop_services(..)`
+  吞错后 `exit(0)` → **窗口没了、后台还在跑**，直接违背「退出 = 全停」。现对这一个瞬时错误有界重试
+  （每 500ms、上限 120s = 核心链 start 超时之和 + 余量），其它错误写入任务态再退出（不再静默）。
 - **门禁** `verify-package-shape.sh`：加 6 项形状断言（根唯一可执行 / `bin/` 两件 / `simulator/` 两件 /
   无旧布局特征文件）；平台改按 `bin/rs-iot.exe` 推断，Linux 无壳测试包不再被当成 Windows 包误拒。
 
@@ -275,9 +280,9 @@ connection refused。用户面对一个看起来正常、实际全死的界面�
   CLI `rsiotctl stop` 三服务全停、7 端口全释放。
 - **5 轮复测 10/10**（每轮冷启动 + 「面板停止 → 半存活 → 重启」）：rc=0、三服务健康、7/7 设备有数、
   9 画面、IEC104 设备数据龄 0.2–0.8s；半存活态 host=(True,True) rsiot/sim=(False,False)，重启后整链回来。
-- Windows 壳：`src-tauri` 本轮**零 Rust 改动**，仅因内嵌 `app.js` 变化重编（`build-tauri-windows.sh`，
-  2m31s）。内嵌证据：lib crate dep-info 列出 `app.js` 为依赖、lib 重编时刻晚于 `app.js`（Tauri 资产 brotli
-  压缩，明文 grep 不可用）。
+- Windows 壳：`src-tauri` 只改关窗全停的重试（见 10.2）+ 内嵌 `app.js` 变化；Windows 目标
+  `cargo xwin clippy --release -- -D warnings` 干净；`build-tauri-windows.sh` 重编通过。内嵌证据：lib crate
+  dep-info 列出 `app.js` 为依赖、lib 重编时刻晚于 `app.js`（Tauri 资产 brotli 压缩，明文 grep 不可用）。
 - Windows 包（`--platform windows --zip`，全采集档 simulator，DMP token 注入）：门禁 **23 ok / 0 FAIL**，
   含「包根唯一可执行 = rsiot-desktop.exe」；zip 36M、`unzip -t` 无错。交付
   `dist/rsiot-desktop/20261229-eceae55-resident-console/`，旧版 `…-7484598-bootfix-stophttp` 已按约定删除。
@@ -295,7 +300,10 @@ connection refused。用户面对一个看起来正常、实际全死的界面�
 
 ### 10.5 未覆盖 / 真机待验
 
-- 关窗全停（`close_behavior = "stop"` 的 `CloseRequested` 路径）——本机无 WebView，只能真机验。
+- 关窗全停（`close_behavior = "stop"` 的 `CloseRequested` 路径，含锁争用重试）——本机无 WebView，
+  只能真机验；建议真机顺手测一次「点启动核心链后立刻关窗」。
+- 残留：关窗时若宿主持锁超过 120s（极端，远超正常 start 的 1–2s），壳仍会退出而后台留存；
+  `bin\rsiotctl stop` 可收尾，下次开壳也会认出它们（state.json 未丢）。
 - 面板「停止全部」后页面继续可操作、可直接再启动——e2e 用桩宿主验了页面逻辑，真机验真宿主。
 - 包根 cmd 里运行 `bin\rsiotctl.exe`（config 向上查找）——Linux 同布局已验，Windows 待验。
 - 运行期 rs-iot 会在包根自建 `scripts/_lib/`（Lua 共享库，rs-iot 自身约定）与 `pki/`——属运行期目录，
