@@ -1,0 +1,92 @@
+# simulator-v2 + HMI 演示适配包 —— 通用桌面基座的第二个消费者（第一个是 adapters/rsiot）。
+#
+# 用它检验基座的通用性：同样的壳 / rsiotctl / webapp-host，换一份 console.toml + 一个适配包目录，
+# 就能打包一个「没有 rs-iot、没有初始化钩子、后端自带统一入口」的系统，基座代码零改动。
+#
+# 与 rs-iot 适配包的结构差异（都在数据里，不在代码里）：
+#   - 可执行全部由本包的 build.sh 从 simulator-v2 仓构建（rs-iot 包是取现成产物 + 只构建 rsiot-init）；
+#   - 没有 [[hooks]]、没有 [[secrets]]；
+#   - 载荷来自 simulator-v2 的演示包输出（未入 git 的目录），plant 里的端口在拷贝时改写到 21xxx 段。
+#
+# 输入（可用环境变量改指别处）：
+#   SIMV2_DEMO_DIR   演示包输出目录（取 web/hmi、seed、plant.yaml、scripts/*.lua）
+#   SIMULATOR_REPO   simulator-v2 仓位置（构建 simulator / demo-host；缺省 ../simulator-v2）
+#   SIMULATOR_FEATURES  覆盖 [simulator].features（同时是 build.sh 的 --features）
+
+id = "simv2-demo"
+title = "simulator-v2 + HMI 演示（Lua 客户端通讯档）"
+variant = "simv2-lua-io"
+package_dir = "simv2-demo"
+root_exe = "rsiot-desktop"          # 与 rs-iot 演示包是同一个壳二进制，标题/图标取自 console.toml
+console_toml = "adapters/simv2-demo/console.toml"
+repos = ["simulator-v2", "hmi-studio-v2"]
+
+[roots]
+sim = { path = "simulator-v2", env = "SIMULATOR_REPO" }
+demo = { path = "simulator-v2/demo-output/simulator-demo-windows-lua-io", env = "SIMV2_DEMO_DIR" }
+
+# ---- 可执行（都进 bin/；都由 build.sh 构建，所以不写输入路径）----
+[[binaries]]
+name = "simulator"
+fresh = "simulator-v2/crates"
+
+[[binaries]]
+name = "demo-host"
+fresh = "simulator-v2/crates/demo-host/src"
+markers = ["demo-token"]            # 演示登录的固定会话标记：证明进包的是 demo-host 而不是别的程序
+
+# ---- 载荷（src → 包内 dst；目录以 / 结尾）----
+[[payload]]
+src = "demo:web/hmi/"               # HMI 前端（hmi-studio-v2 的构建产物；demo-host 服务它并注入导航 meta）
+dst = "web/hmi/"
+
+[[payload]]
+src = "demo:seed/"                  # 演示画面/场景种子（demo-host 启动时读入内存）
+dst = "seed/"
+
+# 仿真器配置归 simulator/；演示包原来的 REST 端口 28080 改到 21xxx 段（与 console.toml 的 health 一致，
+# 打包期由 check-sim-port.py 核对）。改端口要同时改 console.toml 的三处：health / --sim / --bind。
+[[payload]]
+src = "demo:plant.yaml"
+dst = "simulator/plant.yaml"
+replace = { "127.0.0.1:28080" = "127.0.0.1:21050" }
+
+[[payload]]
+src = "demo:scripts/plant_demo.lua"
+dst = "simulator/scripts/plant_demo.lua"
+
+[[payload]]
+src = "demo:scripts/pv_model.lua"
+dst = "simulator/scripts/pv_model.lua"
+
+# 随包文档
+[[payload]]
+src = "repo:adapters/simv2-demo/README.txt"
+dst = "README.txt"
+
+[[payload]]
+src = "repo:adapters/simv2-demo/NOTICE.md"
+dst = "NOTICE.md"
+
+[[payload]]
+src = "repo:adapters/simv2-demo/AGENTS.md"
+dst = "AGENTS.md"
+
+# 领域指南（plant / Lua / seed / 演示 API 的用法与边界）：取 simulator-v2 仓里受版本管理的那一份，
+# 与本次构建的可执行同源。它按原演示包写成，与本包的差别见 AGENTS.md。
+[[payload]]
+src = "sim:docs/demo-agent-guide.md"
+dst = "demo-agent-guide.md"
+
+# 窗口 + 托盘图标（console.toml 的 [app].icon 指向这里）
+[[payload]]
+src = "repo:adapters/simv2-demo/icon.ico"
+dst = "shell/icon.ico"
+
+# ---- 包内仿真器的打包期静态门禁 ----
+[simulator]
+bin = "simulator"
+plant = "simulator/plant.yaml"
+# 本档位的卖点：编入 Lua 客户端通讯（ctx.io 的 TCP/UDP/串口面；运行时由 plant 的 lua.io.enable 门控，默认关闭）。
+# plant 本身只需要 rest + lua。
+features = "rest,lua,lua-io-serial"

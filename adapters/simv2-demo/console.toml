@@ -1,0 +1,137 @@
+# simulator-v2 + HMI 演示包 —— 通用桌面基座的第二个适配包（配置唯一事实源，v2）。
+#
+# 与 rs-iot 演示包（packaging/console.toml）用的是同一套基座（壳 / rsiotctl / webapp-host），
+# 两个包的差别全在本文件，基座不认识任何一个具体系统：
+#   - 没有 rs-iot 核心、没有 [[hooks]]：HMI 用到的画面/场景接口由 simulator-v2 的 demo-host 在内存里模拟；
+#   - 宿主只有一条路由：整站反代到 demo-host（它本身就是统一入口：首页 / HMI 静态 / 仿真器控制台 / 演示 API）；
+#   - 关窗 = keep（沿用原演示包语义）；窗口标题、图标、尺寸、顶栏文案都取自本文件。
+#
+# 便携包布局（与 rs-iot 演示包同一形状，verify-package-shape.sh 锁定）：
+#   rsiot-desktop.exe      包根唯一可执行文件（壳；与 rs-iot 演示包是同一个二进制）
+#   bin/                   rsiotctl.exe / webapp-host.exe / simulator.exe / demo-host.exe
+#   simulator/             plant.yaml + scripts/*.lua（仿真器自己的配置，cwd 指向此目录）
+#   web/ seed/ shell/      HMI 前端 / 演示画面种子 / 外壳页 + 窗口图标
+#   console.toml           本文件；data/ logs/ .simv2-demo-desktop/ 运行期生成
+
+[app]
+id = "simv2-demo-desktop"
+title = "simulator-v2 + HMI 演示"
+# 窗口 + 托盘图标（PNG/ICO，相对本文件）；取自 simulator-v2 桌面控制台。加载失败时回落壳的内嵌图标。
+icon = "shell/icon.ico"
+auto_start = true
+auto_open = true
+# keep: 关窗 = 壳退出、后台服务继续跑（再次双击 exe 认出它们已在运行）；无托盘。
+# 要全停：面板「完全退出」，或命令行 bin\rsiotctl stop。想要托盘常驻改成 "tray"，想要关窗即全停改成 "stop"。
+close_behavior = "keep"
+state_dir = ".simv2-demo-desktop"
+log_dir = "logs"
+
+[app.window]
+width = 1280
+height = 860
+min_width = 640
+min_height = 560
+
+# 外壳页顶栏（菜单栏 = 网页顶栏）：开关与文案。本包没有 profile，所以不显示切换器。
+[shell]
+dir = "shell"
+show_title = true
+show_nav = true
+show_profile = false
+show_services = true
+show_exit = true
+
+[shell.labels]
+start = "启动演示"
+stop = "停止全部"
+exit = "完全退出"
+services = "服务"
+refresh = "刷新"
+
+# --- 服务目录（D9）：随包内置模板，实例只写 id/name 与覆盖项 ---
+[catalog.simulator]
+program = "bin/simulator"
+# 仿真器配置归 simulator/ 子目录：plant 与 scripts_root（相对 plant 文件解析）一起搬。
+args = ["run", "plant.yaml"]
+cwd = "simulator"
+health = "http://127.0.0.1:21050/"
+start_timeout_ms = 30_000
+stop_timeout_ms = 5_000
+
+[catalog.demohost]
+# 演示后端（simulator-v2 自带）：统一入口 + HMI 演示 API（画面/场景/图符的内存实现）+ 演示登录。
+# 相对路径（--hmi-dir / --seed-dir）相对于包根（服务缺省 cwd = console.toml 所在目录）。
+program = "bin/demo-host"
+args = [
+  "--bind", "127.0.0.1:21060",
+  "--sim", "http://127.0.0.1:21050",
+  "--hmi-dir", "web/hmi",
+  "--seed-dir", "seed",
+]
+health = "http://127.0.0.1:21060/"
+start_timeout_ms = 15_000
+stop_timeout_ms = 5_000
+
+[catalog.host]
+# 常驻控制台：可执行文件在 bin/。「停止全部」**不**停它（外壳页就是它提供的，停了页面即成僵尸）；
+# 全停靠面板「完全退出」或 CLI rsiotctl stop。
+program = "bin/webapp-host.exe"
+# 宿主直读 console.toml（路由表 / web_entries / /__ctl 同一份配置）；{config_path} 由内核展开。
+args = ["--config", "{config_path}"]
+health = "http://127.0.0.1:21040/"
+start_timeout_ms = 20_000
+stop_timeout_ms = 5_000
+resident = true
+reload_on_profile = true
+
+# 启动顺序 = 仿真器（先监听 21050）→ 演示后端（反代目标就绪）→ 宿主（排在最后并依赖前两者：
+# 引导页以「全部 required 服务健康」为进入外壳的门槛，进入时演示 API 与仿真器都已就绪）。
+[[services]]
+id = "simulator"
+name = "协议仿真器"
+template = "simulator"
+
+[[services]]
+id = "demohost"
+name = "演示后端（HMI 演示 API + 统一入口）"
+template = "demohost"
+depends_on = ["simulator"]
+
+[[services]]
+id = "host"
+name = "Web 宿主"
+template = "host"
+depends_on = ["demohost"]
+
+# --- 单口同源宿主（声明式路由表）：整站反代到 demo-host ---
+# 浏览器只看得到宿主这一个源（127.0.0.1:21040）：演示登录 cookie、SSE 都在同一源下，iframe 里不再有跨站问题。
+[host]
+listen = "127.0.0.1:21040"
+api_prefixes = ["/api"]
+
+[host.upstreams]
+demo = "http://127.0.0.1:21060"
+
+[[host.proxy]]
+mount = "/"
+upstream = "demo"
+
+# --- 外壳导航入口（webapp-host 渲染到外壳页顶栏；相对 url 以 [host].listen 补全）---
+[[web_entries]]
+id = "landing"
+title = "演示首页"
+url = "/"
+service = "host"
+default = true
+
+[[web_entries]]
+id = "hmi"
+title = "HMI 画面"
+url = "/hmi/"
+service = "host"
+
+[[web_entries]]
+id = "simulator"
+title = "Simulator 控制台"
+url = "/simulator/"
+service = "simulator"
