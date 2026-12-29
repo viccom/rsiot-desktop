@@ -41,6 +41,9 @@ JOBS="${JOBS:-2}"
 WINDOWS_TARGET="${WINDOWS_TARGET:-x86_64-pc-windows-msvc}"
 RSIOT_BIN="${RSIOT_BIN:-$WORKSPACE/rs-iot/target/release/rs-iot$EXT}"
 SIMULATOR_BIN="${SIMULATOR_BIN:-$WORKSPACE/simulator-v2/target/release/simulator$EXT}"
+# 二进制来源仓（记录 commit 用）：主检出有未提交改动时，可指向干净的 worktree，
+# 避免 buildinfo 把"别人未提交的字节"记成已提交版本。
+SIM_REPO="${SIMULATOR_REPO:-$WORKSPACE/simulator-v2}"
 SHELL_BIN="${SHELL_BIN:-}"
 
 for required in "$RSIOT_BIN"; do
@@ -106,7 +109,7 @@ rsync -a --delete "$ROOT/web/" "$PKG/web/"
 cp "$ROOT/packaging/console.toml" "$PKG/console.toml"
 # 仿真器演示模型：HMI 因果演示画面（净水/光伏）依赖这份 plant + Lua 脚本；
 # 端口按 D2 改写为 21030（与 console.toml 的 simulator_base 一致）。
-SIM_EXAMPLES="$WORKSPACE/simulator-v2/examples"
+SIM_EXAMPLES="$SIM_REPO/examples"
 if [[ -n "$SIMULATOR_BIN" ]]; then
   [[ -f "$SIM_EXAMPLES/plant-demo.yaml" ]] || { echo "缺少 $SIM_EXAMPLES/plant-demo.yaml" >&2; exit 1; }
   mkdir -p "$PKG/scripts"
@@ -140,7 +143,7 @@ git_of() {
   echo "rsiot-desktop portable package ($PLATFORM) built $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "rsiot-desktop commit: $(git_of "$ROOT")"
   echo "rs-iot commit:        $(git_of "$WORKSPACE/rs-iot")"
-  echo "simulator-v2 commit:  $(git_of "$WORKSPACE/simulator-v2")"
+  echo "simulator-v2 commit:  $(git_of "$SIM_REPO")"
   echo "hmi-studio-v2 commit: $(git_of "$WORKSPACE/hmi-studio-v2")"
   echo "build: $BUILD_CMD (rustc $(rustc --version | cut -d' ' -f2))"
   echo "inputs: RSIOT_BIN=$RSIOT_BIN SIMULATOR_BIN=${SIMULATOR_BIN:-<none>} SHELL_BIN=${SHELL_BIN:-<none>}"
