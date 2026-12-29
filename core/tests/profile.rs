@@ -44,6 +44,7 @@ fn console(dir: &Path) -> PathBuf {
 title = "Profile"
 first_run = true
 default_profile = "local"
+state_dir = ".rsiot-desktop"
 
 [catalog.rsiot]
 program = "sh"

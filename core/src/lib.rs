@@ -6,6 +6,7 @@
 
 pub mod first_run;
 pub mod loopback_http;
+pub mod paths;
 pub mod provision;
 pub mod web_origin;
 
@@ -62,6 +63,12 @@ pub struct AppConfig {
     /// 默认 profile（local/remote）。桌面版用于本地/远程核心切换。
     #[serde(default)]
     pub default_profile: Option<String>,
+    /// 应用标识：per-user 数据目录名与缺省状态目录名派生（缺省 "desktop-console"）。
+    #[serde(default)]
+    pub id: Option<String>,
+    /// 数据目录（`{data_dir}` 占位符的值）；空 = 自动（portable.marker → ./data；否则 per-user）。
+    #[serde(default)]
+    pub data_dir: Option<String>,
     /// 首启生成核心/宿主配置与凭据（TCA-T2）：开启后 `start`/`init` 调用
     /// [`first_run::ensure`]，服务 `args`/`env` 支持 `{data_dir}` 占位符。
     /// 仅 rs-iot 打包形态开启；通用编排配置保持 false，不写用户目录。
@@ -1167,19 +1174,11 @@ fn resolve_relative(base: &Path, value: &str) -> PathBuf {
 }
 
 fn state_dir(config_path: &Path, config: &LauncherConfig) -> PathBuf {
-    let base = config_dir(config_path);
-    match &config.app.state_dir {
-        Some(value) if !value.trim().is_empty() => resolve_relative(&base, value),
-        _ => base.join(".rsiot-desktop"),
-    }
+    paths::state_dir(config_path, config)
 }
 
 fn log_dir(config_path: &Path, config: &LauncherConfig) -> PathBuf {
-    let base = config_dir(config_path);
-    match &config.app.log_dir {
-        Some(value) if !value.trim().is_empty() => resolve_relative(&base, value),
-        _ => state_dir(config_path, config).join("logs"),
-    }
+    paths::log_dir(config_path, config)
 }
 
 fn state_path(config_path: &Path, config: &LauncherConfig) -> PathBuf {
