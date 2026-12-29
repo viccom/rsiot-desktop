@@ -230,14 +230,91 @@ fn spawn_exit_watcher(handle: tauri::AppHandle) {
     });
 }
 
-/// 托盘（仅 `close_behavior = tray`）：图标取应用图标；右键菜单【显示/隐藏，完全退出】；
-/// 左键切换窗口显示/隐藏（关掉 tray-icon「左键弹菜单」的默认行为，菜单只走右键）。
-fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
-    let show_hide = MenuItem::with_id(app, "toggle", "显示/隐藏", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "完全退出", true, None::<&str>)?;
+/// 启动时从 console.toml 读取的界面配置（解析失败一律回落缺省值，不阻止启动）。
+struct StartupUi {
+    title: String,
+    icon: Option<tauri::image::Image<'static>>,
+    window: rsiot_desktop_core::WindowConfig,
+    tray_show: String,
+    tray_quit: String,
+}
+
+impl Default for StartupUi {
+    fn default() -> Self {
+        Self {
+            title: "Desktop Console".to_string(),
+            icon: None,
+            window: rsiot_desktop_core::WindowConfig::default(),
+            tray_show: "显示/隐藏".to_string(),
+            tray_quit: "完全退出".to_string(),
+        }
+    }
+}
+
+fn startup_ui() -> StartupUi {
+    let mut ui = StartupUi::default();
+    let Ok(path) = resolve_config_path(None, false) else {
+        return ui;
+    };
+    let Ok(config) = load_config(&path) else {
+        return ui;
+    };
+    if let Some(title) = config
+        .app
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+    {
+        ui.title = title.to_string();
+    }
+    let shell = rsiot_desktop_core::shell_view(&config);
+    if let Some(label) = shell.labels.get("tray_show") {
+        ui.tray_show = label.clone();
+    }
+    if let Some(label) = shell.labels.get("tray_quit") {
+        ui.tray_quit = label.clone();
+    }
+    if let Some(rel) = config
+        .app
+        .icon
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let base = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let icon_path = {
+            let candidate = PathBuf::from(rel);
+            if candidate.is_absolute() {
+                candidate
+            } else {
+                base.join(candidate)
+            }
+        };
+        match tauri::image::Image::from_path(&icon_path) {
+            Ok(image) => ui.icon = Some(image),
+            Err(error) => eprintln!(
+                "[rsiot-desktop] 加载图标 {} 失败（回落内嵌图标）：{error}",
+                icon_path.display()
+            ),
+        }
+    }
+    ui.window = config.app.window;
+    ui
+}
+
+/// 托盘（仅 `close_behavior = tray`）：图标取 `[app].icon`（缺省内嵌图标）；右键菜单
+/// 【显示/隐藏，完全退出】（文案取 `[shell.labels].tray_show/tray_quit`）；左键切换显示/隐藏。
+fn setup_tray(app: &tauri::App, ui: &StartupUi) -> tauri::Result<()> {
+    let show_hide = MenuItem::with_id(app, "toggle", ui.tray_show.as_str(), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", ui.tray_quit.as_str(), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show_hide, &quit])?;
     let mut builder = TrayIconBuilder::with_id("main")
-        .tooltip("rs-iot 桌面：左键显示/隐藏，右键菜单")
+        .tooltip(format!("{}：左键显示/隐藏，右键菜单", ui.title))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -255,7 +332,9 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 toggle_main_window(tray.app_handle());
             }
         });
-    if let Some(icon) = app.default_window_icon() {
+    if let Some(icon) = ui.icon.clone() {
+        builder = builder.icon(icon);
+    } else if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
@@ -482,6 +561,7 @@ pub fn run() {
         .map(|snapshot| snapshot.close_behavior)
         .unwrap_or(CloseBehavior::Keep);
     let _ = CLOSE_BEHAVIOR.set(behavior);
+    let ui = startup_ui();
 
     tauri::Builder::default()
         // single-instance must be registered first: a second launch focuses
@@ -512,7 +592,7 @@ pub fn run() {
             set_profile,
             enter_shell
         ])
-        .setup(|app| {
+        .setup(move |app| {
             // main = 单窗口外壳页（顶栏 + 单 iframe）。这里建而非 tauri.conf：
             // 需要 `on_new_window` 钩子——HMI 运行页用 `window.open` 打开画面/预览，
             // Tauri 默认拒绝新窗口；同源请求改在既有 main 窗口内导航（复用外壳页 + iframe）。
@@ -524,12 +604,13 @@ pub fn run() {
             // 正是要由壳来启动的服务，页面先加载会「127.0.0.1 拒绝连接」并形成死锁。
             // 先加载**内嵌引导页**（tauri.localhost，不依赖宿主网络）拉起服务；宿主健康后由
             // `enter_shell` 把顶层窗口导航到宿主同源外壳页 `/__shell`（此后 cookie/SSE 同源）。
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("bootstrap.html".into()))
-                .title("rs-iot 桌面")
-                .inner_size(900.0, 900.0)
-                .min_inner_size(640.0, 560.0)
-                .center()
-                .on_new_window(move |requested, _features| {
+            let mut window_builder =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("bootstrap.html".into()))
+                    .title(ui.title.clone())
+                    .inner_size(ui.window.width(), ui.window.height())
+                    .min_inner_size(ui.window.min_width(), ui.window.min_height())
+                    .center()
+                    .on_new_window(move |requested, _features| {
                     // 只处理本机宿主内的同源 `window.open`：改在既有 main 窗口的 iframe 内导航
                     // （外壳页监听 shell-open-url）；外部链接一律拒绝，壳不开未跟踪 WebView。
                     if same_web_origin(&host_base, requested.as_str()) {
@@ -539,11 +620,17 @@ pub fn run() {
                         }
                     }
                     NewWindowResponse::Deny
-                })
+                });
+            if let Some(icon) = ui.icon.clone() {
+                window_builder = window_builder
+                    .icon(icon)
+                    .map_err(|error| format!("设置窗口图标失败：{error}"))?;
+            }
+            window_builder
                 .build()
                 .map_err(|error| format!("创建 main 窗口失败：{error}"))?;
             if CLOSE_BEHAVIOR.get() == Some(&CloseBehavior::Tray) {
-                setup_tray(app)?;
+                setup_tray(app, &ui)?;
             }
             spawn_exit_watcher(app.handle().clone());
             Ok(())
