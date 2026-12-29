@@ -9,10 +9,11 @@ rsiot-desktop 便携包（Windows x64）
    首次启动生成 data/rs-iot.toml、data/host.toml、data/credentials.json（0600），
    壳会弹窗展示随机管理员初始口令——请保存，登录管理台后尽快改密并勾选确认（凭据文件会删除）。
 3. 也可以只用命令行（在包根开一个 cmd：Shift+右键包根目录 →「在此处打开终端」）：
-       rsiotctl doctor        检查配置/程序/端口
-       rsiotctl start         启动核心链（不含仿真器）
-       rsiotctl start simulator   额外启动协议仿真器
-       rsiotctl profile remote    切到远端核心（跳过本地 rs-iot）
+       rsiotctl doctor        检查配置/程序/端口/演示工程种子
+       rsiotctl start         启动核心链（rs-iot + webapp-host + 仿真器），核心就绪后自动播种演示工程
+       rsiotctl start simulator   仿真器被停掉后单独拉起
+       rsiotctl demo          手动（重）播种演示工程：只补缺不覆盖，核心须在运行
+       rsiotctl profile remote    切到远端核心（跳过本地 rs-iot；远端不播种）
        rsiotctl stop          停止全部
    关闭壳窗口默认不停后台服务（keep）；要退出时请点壳上的「停止全部」或 rsiotctl stop。
 
@@ -28,16 +29,29 @@ rsiot-desktop.exe      桌面壳（单窗口：顶栏切换 + iframe + 服务抽
 webapp-host.exe        单口同源 Web 宿主（:21010，托管三套前端 + 反代）
 rsiotctl.exe           命令行编排（status/start/stop/init/secure-admin/profile/catalog/doctor）
 bin/rs-iot.exe         rs-iot 核心（:21000，REST）
-bin/simulator.exe      协议仿真器（:21030，可选）
+bin/simulator.exe      协议仿真器（REST :21030；从站 Modbus :25020 / OPC UA :24840 / IEC104 :24104）
 web/admin|hmi|sim      三套外置前端（改页面无需重编 Rust）
-plant.demo.yaml        仿真器演示模型（净水/光伏因果）
-scripts/*.lua          演示模型的 Lua 脚本
+plant.demo.yaml        仿真器演示模型：九屏行业场景（7 因果设备，覆盖 HMI 9 张画面）
+scripts/*.lua          演示模型的 Lua 因果脚本（plant_demo/pv_model/genset_model/meters_model/vsd_model/packaging_model/wtp）
+seed/ninescreen/       演示工程种子：manifest.json（7 模型/7 设备/3 采集实例）+ screens/（HMI 九屏画面）
 console.toml           唯一编排配置（服务目录 + host 挂载 + profile）
 data/                  首次运行生成（配置与凭据；删除后下次启动重新生成）
 
+演示工程（首启自动）
+--------------------
+首次 start 在核心就绪、管理员口令轮换之后，rsiotctl 把 seed/ninescreen 灌进核心：7 个设备模型、
+7 台设备、3 个采集实例（demo-modbus / demo-opcua / demo-iec104，自动启动并连仿真器从站）、
+HMI 九屏画面（行业场景演示分组：plant-demo / solar-pv / genset / energy-meters / pump-vsd /
+packaging-line / wtp-overview / wtp-filtration / wtp-highlift）。全部「只补缺不覆盖」：
+在管理台/组态里改过的设备、实例、画面不会被种子冲掉；删掉某个对象后重跑 rsiotctl demo 可补回。
+播种失败不影响核心链启动（start 输出里看「演示工程」行；doctor 的 seed 项）。
+凭据：播种用 data/credentials.json 里的管理员口令；若你已在壳里确认改密并删除了该文件，
+手动播种前先设环境变量 RSIOT_DEMO_PASS=<当前 admin 口令>。
+
 端口（可在 console.toml 改）
 --------------------------
-21000 rs-iot REST    21001 lux    21010 webapp-host    21030 simulator
+21000 rs-iot REST    21001 lux    21010 webapp-host    21030 simulator REST
+25020 Modbus TCP 从站    24840 OPC UA 从站    24104 IEC 60870-5-104 从站（仿真器；与 seed 实例 endpoint 对应）
 
 常见问题
 --------
@@ -55,6 +69,8 @@ data/                  首次运行生成（配置与凭据；删除后下次启
   实例、点表、告警等核心数据）→ 下次启动重新首启并给出新口令。注意：删掉 credentials.json 后
   再 rsiotctl init 生成的**新**口令登不上核心（核心库里是旧随机口令）。生产环境请勿这样操作，
   应在管理台内改密。
-- 仿真台打不开：simulator 是可选程序，需 rsiotctl start simulator 或壳上手动启动。
+- 仿真台打不开：rsiotctl start simulator 或壳上手动启动。
+- HMI 九屏没数：rsiotctl status 看 simulator 是否 healthy；rsiotctl demo 看播种报告；
+  管理台「实例」页看 demo-modbus/demo-opcua/demo-iec104 是否 running。
 
 buildinfo.txt 记录了每个文件的 sha256 与来源 commit（交付字节 = 测过字节）。

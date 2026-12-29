@@ -107,18 +107,30 @@ cp "$RSIOT_BIN" "$PKG/bin/rs-iot$EXT"
 # 前端副本（与仓库同步后的 web/ 一致；需要刷新先跑 packaging/sync-web.sh）
 rsync -a --delete "$ROOT/web/" "$PKG/web/"
 cp "$ROOT/packaging/console.toml" "$PKG/console.toml"
-# 仿真器演示模型：HMI 因果演示画面（净水/光伏）依赖这份 plant + Lua 脚本；
-# 端口按 D2 改写为 21030（与 console.toml 的 simulator_base 一致）。
+# 仿真器演示模型：九屏行业场景（7 因果设备 / Modbus+OPC UA+IEC104 从站）——HMI 九屏画面的数据源。
+# 原样拷贝（rest.bind 已是 21030 = console.toml 的 simulator_base；从站端口 25020/24840/24104 与
+# seed/ninescreen 的实例 endpoint 逐点对齐）。**不要**对全文 bind 做端口改写——那会把 Modbus
+# 从站也改成 21030 与 REST 撞车（2026-12-29 审查发现）；端口漂移在这里断言失败。
 SIM_EXAMPLES="$SIM_REPO/examples"
+DEMO_PLANT="$SIM_EXAMPLES/plant-demo-ninescreen.yaml"
+DEMO_SCRIPTS=(plant_demo pv_model genset_model meters_model vsd_model packaging_model wtp)
 if [[ -n "$SIMULATOR_BIN" ]]; then
-  [[ -f "$SIM_EXAMPLES/plant-demo.yaml" ]] || { echo "缺少 $SIM_EXAMPLES/plant-demo.yaml" >&2; exit 1; }
+  [[ -f "$DEMO_PLANT" ]] || { echo "缺少 $DEMO_PLANT" >&2; exit 1; }
   mkdir -p "$PKG/scripts"
-  sed -E 's/^(\s*bind:\s*)"127\.0\.0\.1:[0-9]+"/\1"127.0.0.1:21030"/' \
-    "$SIM_EXAMPLES/plant-demo.yaml" > "$PKG/plant.demo.yaml"
-  grep -q 'bind: "127.0.0.1:21030"' "$PKG/plant.demo.yaml" \
-    || { echo "plant.demo.yaml 端口改写失败（未找到 rest.bind）" >&2; exit 1; }
-  cp "$SIM_EXAMPLES"/scripts/plant_demo.lua "$SIM_EXAMPLES"/scripts/pv_model.lua "$PKG/scripts/"
+  cp "$DEMO_PLANT" "$PKG/plant.demo.yaml"
+  grep -q 'rest: { enabled: true, bind: "127.0.0.1:21030"' "$PKG/plant.demo.yaml" \
+    || { echo "plant.demo.yaml 的 rest.bind 不是 127.0.0.1:21030（与 console.toml simulator_base 不一致）" >&2; exit 1; }
+  for lua in "${DEMO_SCRIPTS[@]}"; do
+    [[ -f "$SIM_EXAMPLES/scripts/$lua.lua" ]] || { echo "缺少演示脚本 $SIM_EXAMPLES/scripts/$lua.lua" >&2; exit 1; }
+    cp "$SIM_EXAMPLES/scripts/$lua.lua" "$PKG/scripts/"
+  done
 fi
+# 演示工程种子（提交物）：seed/<name>/manifest.json + screens/*.json，首启由 rsiotctl 回放灌库
+#（模型/设备/实例/画面只补缺不覆盖）。与 plant.demo.yaml 的设备/从站端口由 core/tests/seed_manifest.rs 锁定。
+SEED_SRC="$ROOT/seed"
+[[ -d "$SEED_SRC" ]] || { echo "缺少 $SEED_SRC（先跑 packaging/gen-seed.sh 并提交产物）" >&2; exit 1; }
+rsync -a --delete "$SEED_SRC/" "$PKG/seed/"
+[[ -f "$PKG/seed/ninescreen/manifest.json" ]] || { echo "seed/ninescreen/manifest.json 缺失" >&2; exit 1; }
 cp "$ROOT/README.md" "$PKG/README.md"
 cp "$ROOT/NOTICE.md" "$PKG/NOTICE.md"
 if [[ "$PLATFORM" == windows ]]; then
@@ -139,6 +151,12 @@ git_of() {
   [[ -n "$dirty" ]] && head="$head-dirty"
   printf '%s' "$head"
 }
+SEED_SUMMARY="$(python3 - "$PKG/seed/ninescreen/manifest.json" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1]))
+print(f"{len(m['models'])} models / {len(m['devices'])} devices / {len(m['instances'])} instances / {len(m['screens'])} screens")
+PY
+)"
 {
   echo "rsiot-desktop portable package ($PLATFORM) built $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "rsiot-desktop commit: $(git_of "$ROOT")"
@@ -147,7 +165,9 @@ git_of() {
   echo "hmi-studio-v2 commit: $(git_of "$WORKSPACE/hmi-studio-v2")"
   echo "build: $BUILD_CMD (rustc $(rustc --version | cut -d' ' -f2))"
   echo "inputs: RSIOT_BIN=$RSIOT_BIN SIMULATOR_BIN=${SIMULATOR_BIN:-<none>} SHELL_BIN=${SHELL_BIN:-<none>}"
-  echo "simulator demo: plant.demo.yaml <- simulator-v2/examples/plant-demo.yaml (rest.bind → 21030) + scripts/{plant_demo,pv_model}.lua"
+  echo "simulator demo: plant.demo.yaml <- simulator-v2/examples/plant-demo-ninescreen.yaml (7 devices; rest 21030; slaves modbus 25020 / opcua 24840 / iec104 24104) + scripts/{plant_demo,pv_model,genset_model,meters_model,vsd_model,packaging_model,wtp}.lua"
+  echo "demo seed: $SEED_SUMMARY <- packaging/gen-seed.sh"
+  echo "rs-iot features: ${RSIOT_FEATURES:-<未声明；见调用方构建命令>}"
   echo "web/: admin=$(git_of "$WORKSPACE/rs-iot") hmi=$(git_of "$WORKSPACE/hmi-studio-v2") sim=$(git_of "$SIM_REPO") (sync $(date -r "$ROOT/web/sim/index.html" +%Y-%m-%d))"
   echo
   echo "sha256:"

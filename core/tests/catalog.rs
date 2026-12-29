@@ -205,7 +205,8 @@ fn packaging_console_declares_templates_for_every_service() {
     assert_eq!(by("rsiot").program, "bin/rs-iot");
     assert_eq!(by("host").program, "webapp-host.exe");
     assert_eq!(by("host").depends_on, vec!["rsiot".to_string()]);
-    assert_eq!(by("simulator").required, Some(false));
+    // 仿真器默认随核心链启动（九屏演示数据源）；按需在 console.toml 改回 false 手动拉起。
+    assert_eq!(by("simulator").required, Some(true));
     assert!(config.catalog.contains_key("rsiot"));
     assert!(config.catalog.contains_key("host"));
     assert!(config.catalog.contains_key("simulator"));

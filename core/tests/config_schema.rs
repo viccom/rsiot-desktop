@@ -46,8 +46,8 @@ fn service_topology_puts_core_chain_first() {
         .expect("simulator service");
     assert_eq!(
         sim.required,
-        Some(false),
-        "仿真器是可选程序（默认不随壳启动）"
+        Some(true),
+        "仿真器默认随核心链启动（提供 9 台演示设备数据）；按需可在 console.toml 改回 false"
     );
 }
 
@@ -66,7 +66,11 @@ fn host_mounts_and_profile_are_declared() {
         );
     }
     assert!(config.profile.contains_key("local"));
-    assert!(config.profile.contains_key("remote"));
+    // [profile.remote] 默认屏蔽（保留为注释示例）；启用远端核心时再取消注释。
+    assert!(
+        !config.profile.contains_key("remote"),
+        "remote profile 默认应屏蔽"
+    );
     assert_eq!(
         config.profile["local"].rsiot_base.as_deref(),
         Some("http://127.0.0.1:21000")

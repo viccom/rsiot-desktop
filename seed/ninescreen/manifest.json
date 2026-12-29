@@ -1,0 +1,2125 @@
+{
+ "name": "ninescreen",
+ "title": "HMI 九屏行业场景演示（7 因果设备覆盖 9 屏；Modbus TCP / OPC UA / IEC 60870-5-104 从站）",
+ "models": [
+  {
+   "model_id": "nine-plant_demo",
+   "tags": [
+    {
+     "name": "tank_level",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/tank_level"
+    },
+    {
+     "name": "tank_setpoint",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/tank_setpoint"
+    },
+    {
+     "name": "pump_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/plant_demo/pump_run"
+    },
+    {
+     "name": "pump_flow",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/pump_flow"
+    },
+    {
+     "name": "pump_mode",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/plant_demo/pump_mode"
+    },
+    {
+     "name": "pump_power_kw",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/pump_power_kw"
+    },
+    {
+     "name": "pump_energy_kwh",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/pump_energy_kwh"
+    },
+    {
+     "name": "filter_dp",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/filter_dp"
+    },
+    {
+     "name": "filter_flow",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/filter_flow"
+    },
+    {
+     "name": "filter_throughput_kl",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/filter_throughput_kl"
+    },
+    {
+     "name": "filter_backwash",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/plant_demo/filter_backwash"
+    },
+    {
+     "name": "filter_backwashing",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/plant_demo/filter_backwashing"
+    },
+    {
+     "name": "filter_backwash_remaining",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/filter_backwash_remaining"
+    },
+    {
+     "name": "filter_backwash_last_duration",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/filter_backwash_last_duration"
+    },
+    {
+     "name": "clear_level",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/clear_level"
+    },
+    {
+     "name": "clear_chlorine",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/clear_chlorine"
+    },
+    {
+     "name": "dose_speed",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/dose_speed"
+    },
+    {
+     "name": "dose_flow",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/dose_flow"
+    },
+    {
+     "name": "supply_speed",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/supply_speed"
+    },
+    {
+     "name": "supply_setpoint",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/supply_setpoint"
+    },
+    {
+     "name": "supply_mode",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/plant_demo/supply_mode"
+    },
+    {
+     "name": "supply_pressure",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/supply_pressure"
+    },
+    {
+     "name": "supply_flow",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/supply_flow"
+    },
+    {
+     "name": "supply_demand",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/supply_demand"
+    },
+    {
+     "name": "supply_power_kw",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/supply_power_kw"
+    },
+    {
+     "name": "supply_energy_kwh",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/plant_demo/supply_energy_kwh"
+    }
+   ]
+  },
+  {
+   "model_id": "nine-pv_model",
+   "tags": [
+    {
+     "name": "irradiance",
+     "data_type": "float",
+     "addr": "holding:0:f32:ABCD"
+    },
+    {
+     "name": "ambient",
+     "data_type": "float",
+     "addr": "holding:2:f32:ABCD"
+    },
+    {
+     "name": "cell_temp",
+     "data_type": "float",
+     "addr": "holding:4:f32:ABCD"
+    },
+    {
+     "name": "dc_total_kw",
+     "data_type": "float",
+     "addr": "holding:6:f32:ABCD"
+    },
+    {
+     "name": "ac_total_kw",
+     "data_type": "float",
+     "addr": "holding:8:f32:ABCD"
+    },
+    {
+     "name": "station_kw",
+     "data_type": "float",
+     "addr": "holding:10:f32:ABCD"
+    },
+    {
+     "name": "pv_total_kw",
+     "data_type": "float",
+     "addr": "holding:12:f32:ABCD"
+    },
+    {
+     "name": "grid_kw",
+     "data_type": "float",
+     "addr": "holding:14:f32:ABCD"
+    },
+    {
+     "name": "grid_import_kw",
+     "data_type": "float",
+     "addr": "holding:16:f32:ABCD"
+    },
+    {
+     "name": "aux_kw",
+     "data_type": "float",
+     "addr": "holding:18:f32:ABCD"
+    },
+    {
+     "name": "energy_today",
+     "data_type": "float",
+     "addr": "holding:20:f32:ABCD"
+    },
+    {
+     "name": "energy_export",
+     "data_type": "float",
+     "addr": "holding:22:f32:ABCD"
+    },
+    {
+     "name": "pr",
+     "data_type": "float",
+     "addr": "holding:24:f32:ABCD"
+    },
+    {
+     "name": "grid_v",
+     "data_type": "float",
+     "addr": "holding:26:f32:ABCD"
+    },
+    {
+     "name": "grid_hz",
+     "data_type": "float",
+     "addr": "holding:28:f32:ABCD"
+    },
+    {
+     "name": "inv1_kw",
+     "data_type": "float",
+     "addr": "holding:30:f32:ABCD"
+    },
+    {
+     "name": "inv1_dc_kw",
+     "data_type": "float",
+     "addr": "holding:32:f32:ABCD"
+    },
+    {
+     "name": "inv1_energy_today",
+     "data_type": "float",
+     "addr": "holding:34:f32:ABCD"
+    },
+    {
+     "name": "inv1_vdc",
+     "data_type": "float",
+     "addr": "holding:36:f32:ABCD"
+    },
+    {
+     "name": "inv1_idc",
+     "data_type": "float",
+     "addr": "holding:38:f32:ABCD"
+    },
+    {
+     "name": "inv1_vac",
+     "data_type": "float",
+     "addr": "holding:40:f32:ABCD"
+    },
+    {
+     "name": "inv1_temp",
+     "data_type": "float",
+     "addr": "holding:42:f32:ABCD"
+    },
+    {
+     "name": "inv1_load_status",
+     "data_type": "uint16",
+     "addr": "holding:44:u16"
+    },
+    {
+     "name": "inv1_fault",
+     "data_type": "uint16",
+     "addr": "holding:45:u16"
+    },
+    {
+     "name": "inv2_kw",
+     "data_type": "float",
+     "addr": "holding:46:f32:ABCD"
+    },
+    {
+     "name": "inv2_dc_kw",
+     "data_type": "float",
+     "addr": "holding:48:f32:ABCD"
+    },
+    {
+     "name": "inv2_energy_today",
+     "data_type": "float",
+     "addr": "holding:50:f32:ABCD"
+    },
+    {
+     "name": "inv2_vdc",
+     "data_type": "float",
+     "addr": "holding:52:f32:ABCD"
+    },
+    {
+     "name": "inv2_idc",
+     "data_type": "float",
+     "addr": "holding:54:f32:ABCD"
+    },
+    {
+     "name": "inv2_vac",
+     "data_type": "float",
+     "addr": "holding:56:f32:ABCD"
+    },
+    {
+     "name": "inv2_temp",
+     "data_type": "float",
+     "addr": "holding:58:f32:ABCD"
+    },
+    {
+     "name": "inv2_load_status",
+     "data_type": "uint16",
+     "addr": "holding:60:u16"
+    },
+    {
+     "name": "inv2_fault",
+     "data_type": "uint16",
+     "addr": "holding:61:u16"
+    },
+    {
+     "name": "inv3_kw",
+     "data_type": "float",
+     "addr": "holding:62:f32:ABCD"
+    },
+    {
+     "name": "inv3_dc_kw",
+     "data_type": "float",
+     "addr": "holding:64:f32:ABCD"
+    },
+    {
+     "name": "inv3_energy_today",
+     "data_type": "float",
+     "addr": "holding:66:f32:ABCD"
+    },
+    {
+     "name": "inv3_vdc",
+     "data_type": "float",
+     "addr": "holding:68:f32:ABCD"
+    },
+    {
+     "name": "inv3_idc",
+     "data_type": "float",
+     "addr": "holding:70:f32:ABCD"
+    },
+    {
+     "name": "inv3_vac",
+     "data_type": "float",
+     "addr": "holding:72:f32:ABCD"
+    },
+    {
+     "name": "inv3_temp",
+     "data_type": "float",
+     "addr": "holding:74:f32:ABCD"
+    },
+    {
+     "name": "inv3_load_status",
+     "data_type": "uint16",
+     "addr": "holding:76:u16"
+    },
+    {
+     "name": "inv3_fault",
+     "data_type": "uint16",
+     "addr": "holding:77:u16"
+    },
+    {
+     "name": "inv4_kw",
+     "data_type": "float",
+     "addr": "holding:78:f32:ABCD"
+    },
+    {
+     "name": "inv4_dc_kw",
+     "data_type": "float",
+     "addr": "holding:80:f32:ABCD"
+    },
+    {
+     "name": "inv4_energy_today",
+     "data_type": "float",
+     "addr": "holding:82:f32:ABCD"
+    },
+    {
+     "name": "inv4_vdc",
+     "data_type": "float",
+     "addr": "holding:84:f32:ABCD"
+    },
+    {
+     "name": "inv4_idc",
+     "data_type": "float",
+     "addr": "holding:86:f32:ABCD"
+    },
+    {
+     "name": "inv4_vac",
+     "data_type": "float",
+     "addr": "holding:88:f32:ABCD"
+    },
+    {
+     "name": "inv4_temp",
+     "data_type": "float",
+     "addr": "holding:90:f32:ABCD"
+    },
+    {
+     "name": "inv4_load_status",
+     "data_type": "uint16",
+     "addr": "holding:92:u16"
+    },
+    {
+     "name": "inv4_fault",
+     "data_type": "uint16",
+     "addr": "holding:93:u16"
+    },
+    {
+     "name": "inv5_kw",
+     "data_type": "float",
+     "addr": "holding:94:f32:ABCD"
+    },
+    {
+     "name": "inv5_dc_kw",
+     "data_type": "float",
+     "addr": "holding:96:f32:ABCD"
+    },
+    {
+     "name": "inv5_energy_today",
+     "data_type": "float",
+     "addr": "holding:98:f32:ABCD"
+    },
+    {
+     "name": "inv5_vdc",
+     "data_type": "float",
+     "addr": "holding:100:f32:ABCD"
+    },
+    {
+     "name": "inv5_idc",
+     "data_type": "float",
+     "addr": "holding:102:f32:ABCD"
+    },
+    {
+     "name": "inv5_vac",
+     "data_type": "float",
+     "addr": "holding:104:f32:ABCD"
+    },
+    {
+     "name": "inv5_temp",
+     "data_type": "float",
+     "addr": "holding:106:f32:ABCD"
+    },
+    {
+     "name": "inv5_load_status",
+     "data_type": "uint16",
+     "addr": "holding:108:u16"
+    },
+    {
+     "name": "inv5_fault",
+     "data_type": "uint16",
+     "addr": "holding:109:u16"
+    },
+    {
+     "name": "inv6_kw",
+     "data_type": "float",
+     "addr": "holding:110:f32:ABCD"
+    },
+    {
+     "name": "inv6_dc_kw",
+     "data_type": "float",
+     "addr": "holding:112:f32:ABCD"
+    },
+    {
+     "name": "inv6_energy_today",
+     "data_type": "float",
+     "addr": "holding:114:f32:ABCD"
+    },
+    {
+     "name": "inv6_vdc",
+     "data_type": "float",
+     "addr": "holding:116:f32:ABCD"
+    },
+    {
+     "name": "inv6_idc",
+     "data_type": "float",
+     "addr": "holding:118:f32:ABCD"
+    },
+    {
+     "name": "inv6_vac",
+     "data_type": "float",
+     "addr": "holding:120:f32:ABCD"
+    },
+    {
+     "name": "inv6_temp",
+     "data_type": "float",
+     "addr": "holding:122:f32:ABCD"
+    },
+    {
+     "name": "inv6_load_status",
+     "data_type": "uint16",
+     "addr": "holding:124:u16"
+    },
+    {
+     "name": "inv6_fault",
+     "data_type": "uint16",
+     "addr": "holding:125:u16"
+    },
+    {
+     "name": "inv7_kw",
+     "data_type": "float",
+     "addr": "holding:126:f32:ABCD"
+    },
+    {
+     "name": "inv7_dc_kw",
+     "data_type": "float",
+     "addr": "holding:128:f32:ABCD"
+    },
+    {
+     "name": "inv7_energy_today",
+     "data_type": "float",
+     "addr": "holding:130:f32:ABCD"
+    },
+    {
+     "name": "inv7_vdc",
+     "data_type": "float",
+     "addr": "holding:132:f32:ABCD"
+    },
+    {
+     "name": "inv7_idc",
+     "data_type": "float",
+     "addr": "holding:134:f32:ABCD"
+    },
+    {
+     "name": "inv7_vac",
+     "data_type": "float",
+     "addr": "holding:136:f32:ABCD"
+    },
+    {
+     "name": "inv7_temp",
+     "data_type": "float",
+     "addr": "holding:138:f32:ABCD"
+    },
+    {
+     "name": "inv7_load_status",
+     "data_type": "uint16",
+     "addr": "holding:140:u16"
+    },
+    {
+     "name": "inv7_fault",
+     "data_type": "uint16",
+     "addr": "holding:141:u16"
+    },
+    {
+     "name": "inv8_kw",
+     "data_type": "float",
+     "addr": "holding:142:f32:ABCD"
+    },
+    {
+     "name": "inv8_dc_kw",
+     "data_type": "float",
+     "addr": "holding:144:f32:ABCD"
+    },
+    {
+     "name": "inv8_energy_today",
+     "data_type": "float",
+     "addr": "holding:146:f32:ABCD"
+    },
+    {
+     "name": "inv8_vdc",
+     "data_type": "float",
+     "addr": "holding:148:f32:ABCD"
+    },
+    {
+     "name": "inv8_idc",
+     "data_type": "float",
+     "addr": "holding:150:f32:ABCD"
+    },
+    {
+     "name": "inv8_vac",
+     "data_type": "float",
+     "addr": "holding:152:f32:ABCD"
+    },
+    {
+     "name": "inv8_temp",
+     "data_type": "float",
+     "addr": "holding:154:f32:ABCD"
+    },
+    {
+     "name": "inv8_load_status",
+     "data_type": "uint16",
+     "addr": "holding:156:u16"
+    },
+    {
+     "name": "inv8_fault",
+     "data_type": "uint16",
+     "addr": "holding:157:u16"
+    },
+    {
+     "name": "soc",
+     "data_type": "float",
+     "addr": "holding:158:f32:ABCD"
+    },
+    {
+     "name": "battery_power_w",
+     "data_type": "float",
+     "addr": "holding:160:f32:ABCD"
+    },
+    {
+     "name": "battery_v",
+     "data_type": "float",
+     "addr": "holding:162:f32:ABCD"
+    },
+    {
+     "name": "battery_i",
+     "data_type": "float",
+     "addr": "holding:164:f32:ABCD"
+    },
+    {
+     "name": "bms_temp",
+     "data_type": "float",
+     "addr": "holding:166:f32:ABCD"
+    },
+    {
+     "name": "soh",
+     "data_type": "float",
+     "addr": "holding:168:f32:ABCD"
+    },
+    {
+     "name": "bat_state",
+     "data_type": "uint16",
+     "addr": "holding:170:u16"
+    },
+    {
+     "name": "out_p1",
+     "data_type": "float",
+     "addr": "holding:171:f32:ABCD"
+    },
+    {
+     "name": "out_p2",
+     "data_type": "float",
+     "addr": "holding:173:f32:ABCD"
+    },
+    {
+     "name": "out_p3",
+     "data_type": "float",
+     "addr": "holding:175:f32:ABCD"
+    },
+    {
+     "name": "vebus_state",
+     "data_type": "uint16",
+     "addr": "holding:177:u16"
+    },
+    {
+     "name": "active_in",
+     "data_type": "uint16",
+     "addr": "holding:178:u16"
+    },
+    {
+     "name": "ess_online",
+     "data_type": "uint16",
+     "addr": "holding:179:u16"
+    }
+   ]
+  },
+  {
+   "model_id": "nine-genset_model",
+   "tags": [
+    {
+     "name": "m_v",
+     "data_type": "float",
+     "addr": "1:1:nc"
+    },
+    {
+     "name": "m_hz",
+     "data_type": "float",
+     "addr": "1:2:nc"
+    },
+    {
+     "name": "m_ok",
+     "data_type": "uint16",
+     "addr": "1:3:nc"
+    },
+    {
+     "name": "qm",
+     "data_type": "uint16",
+     "addr": "1:4:nc"
+    },
+    {
+     "name": "qg1",
+     "data_type": "uint16",
+     "addr": "1:5:nc"
+    },
+    {
+     "name": "load_a_kw",
+     "data_type": "float",
+     "addr": "1:6:nc"
+    },
+    {
+     "name": "g1_auto",
+     "data_type": "uint16",
+     "addr": "1:7:nc"
+    },
+    {
+     "name": "g1_run",
+     "data_type": "uint16",
+     "addr": "1:8:nc"
+    },
+    {
+     "name": "g1_v",
+     "data_type": "float",
+     "addr": "1:9:nc"
+    },
+    {
+     "name": "g1_hz",
+     "data_type": "float",
+     "addr": "1:10:nc"
+    },
+    {
+     "name": "g1_kw",
+     "data_type": "float",
+     "addr": "1:11:nc"
+    },
+    {
+     "name": "g1_rpm",
+     "data_type": "float",
+     "addr": "1:12:nc"
+    },
+    {
+     "name": "g1_oil",
+     "data_type": "float",
+     "addr": "1:13:nc"
+    },
+    {
+     "name": "g1_ct",
+     "data_type": "float",
+     "addr": "1:14:nc"
+    },
+    {
+     "name": "g1_fuel",
+     "data_type": "float",
+     "addr": "1:15:nc"
+    },
+    {
+     "name": "g1_batt",
+     "data_type": "float",
+     "addr": "1:16:nc"
+    },
+    {
+     "name": "g1_hours",
+     "data_type": "float",
+     "addr": "1:17:nc"
+    },
+    {
+     "name": "bus_v",
+     "data_type": "float",
+     "addr": "1:18:nc"
+    },
+    {
+     "name": "bus_hz",
+     "data_type": "float",
+     "addr": "1:19:nc"
+    },
+    {
+     "name": "load_b_kw",
+     "data_type": "float",
+     "addr": "1:20:nc"
+    },
+    {
+     "name": "g2_run",
+     "data_type": "uint16",
+     "addr": "1:21:nc"
+    },
+    {
+     "name": "g2_brk",
+     "data_type": "uint16",
+     "addr": "1:22:nc"
+    },
+    {
+     "name": "g2_v",
+     "data_type": "float",
+     "addr": "1:23:nc"
+    },
+    {
+     "name": "g2_hz",
+     "data_type": "float",
+     "addr": "1:24:nc"
+    },
+    {
+     "name": "g2_kw",
+     "data_type": "float",
+     "addr": "1:25:nc"
+    },
+    {
+     "name": "g2_share",
+     "data_type": "float",
+     "addr": "1:26:nc"
+    },
+    {
+     "name": "g2_rpm",
+     "data_type": "float",
+     "addr": "1:27:nc"
+    },
+    {
+     "name": "g2_oil",
+     "data_type": "float",
+     "addr": "1:28:nc"
+    },
+    {
+     "name": "g2_ct",
+     "data_type": "float",
+     "addr": "1:29:nc"
+    },
+    {
+     "name": "g2_fuel",
+     "data_type": "float",
+     "addr": "1:30:nc"
+    },
+    {
+     "name": "g2_batt",
+     "data_type": "float",
+     "addr": "1:31:nc"
+    },
+    {
+     "name": "g2_hours",
+     "data_type": "float",
+     "addr": "1:32:nc"
+    },
+    {
+     "name": "g3_run",
+     "data_type": "uint16",
+     "addr": "1:33:nc"
+    },
+    {
+     "name": "g3_brk",
+     "data_type": "uint16",
+     "addr": "1:34:nc"
+    },
+    {
+     "name": "g3_v",
+     "data_type": "float",
+     "addr": "1:35:nc"
+    },
+    {
+     "name": "g3_hz",
+     "data_type": "float",
+     "addr": "1:36:nc"
+    },
+    {
+     "name": "g3_kw",
+     "data_type": "float",
+     "addr": "1:37:nc"
+    },
+    {
+     "name": "g3_share",
+     "data_type": "float",
+     "addr": "1:38:nc"
+    },
+    {
+     "name": "g3_rpm",
+     "data_type": "float",
+     "addr": "1:39:nc"
+    },
+    {
+     "name": "g3_oil",
+     "data_type": "float",
+     "addr": "1:40:nc"
+    },
+    {
+     "name": "g3_ct",
+     "data_type": "float",
+     "addr": "1:41:nc"
+    },
+    {
+     "name": "g3_fuel",
+     "data_type": "float",
+     "addr": "1:42:nc"
+    },
+    {
+     "name": "g3_batt",
+     "data_type": "float",
+     "addr": "1:43:nc"
+    },
+    {
+     "name": "g3_hours",
+     "data_type": "float",
+     "addr": "1:44:nc"
+    },
+    {
+     "name": "sync_slip",
+     "data_type": "float",
+     "addr": "1:45:nc"
+    },
+    {
+     "name": "sync_phase",
+     "data_type": "float",
+     "addr": "1:46:nc"
+    },
+    {
+     "name": "sync_dv",
+     "data_type": "float",
+     "addr": "1:47:nc"
+    }
+   ]
+  },
+  {
+   "model_id": "nine-meters_model",
+   "tags": [
+    {
+     "name": "in_v1",
+     "data_type": "float",
+     "addr": "holding:0:f32:ABCD"
+    },
+    {
+     "name": "in_v2",
+     "data_type": "float",
+     "addr": "holding:2:f32:ABCD"
+    },
+    {
+     "name": "in_v3",
+     "data_type": "float",
+     "addr": "holding:4:f32:ABCD"
+    },
+    {
+     "name": "in_i1",
+     "data_type": "float",
+     "addr": "holding:6:f32:ABCD"
+    },
+    {
+     "name": "in_i2",
+     "data_type": "float",
+     "addr": "holding:8:f32:ABCD"
+    },
+    {
+     "name": "in_i3",
+     "data_type": "float",
+     "addr": "holding:10:f32:ABCD"
+    },
+    {
+     "name": "in_kw",
+     "data_type": "float",
+     "addr": "holding:12:f32:ABCD"
+    },
+    {
+     "name": "in_kvar",
+     "data_type": "float",
+     "addr": "holding:14:f32:ABCD"
+    },
+    {
+     "name": "in_pf",
+     "data_type": "float",
+     "addr": "holding:16:f32:ABCD"
+    },
+    {
+     "name": "in_hz",
+     "data_type": "float",
+     "addr": "holding:18:f32:ABCD"
+    },
+    {
+     "name": "in_thdv",
+     "data_type": "float",
+     "addr": "holding:20:f32:ABCD"
+    },
+    {
+     "name": "in_thdi",
+     "data_type": "float",
+     "addr": "holding:22:f32:ABCD"
+    },
+    {
+     "name": "in_kwh",
+     "data_type": "float",
+     "addr": "holding:24:f32:ABCD"
+    },
+    {
+     "name": "in_dmd",
+     "data_type": "float",
+     "addr": "holding:26:f32:ABCD"
+    },
+    {
+     "name": "f1_kw",
+     "data_type": "float",
+     "addr": "holding:28:f32:ABCD"
+    },
+    {
+     "name": "f1_kwh",
+     "data_type": "float",
+     "addr": "holding:30:f32:ABCD"
+    },
+    {
+     "name": "f1_pf",
+     "data_type": "float",
+     "addr": "holding:32:f32:ABCD"
+    },
+    {
+     "name": "f1_i",
+     "data_type": "float",
+     "addr": "holding:34:f32:ABCD"
+    },
+    {
+     "name": "f1_thdi",
+     "data_type": "float",
+     "addr": "holding:36:f32:ABCD"
+    },
+    {
+     "name": "f2_kw",
+     "data_type": "float",
+     "addr": "holding:38:f32:ABCD"
+    },
+    {
+     "name": "f2_kwh",
+     "data_type": "float",
+     "addr": "holding:40:f32:ABCD"
+    },
+    {
+     "name": "f2_pf",
+     "data_type": "float",
+     "addr": "holding:42:f32:ABCD"
+    },
+    {
+     "name": "f2_i",
+     "data_type": "float",
+     "addr": "holding:44:f32:ABCD"
+    },
+    {
+     "name": "f2_thdi",
+     "data_type": "float",
+     "addr": "holding:46:f32:ABCD"
+    },
+    {
+     "name": "f3_kw",
+     "data_type": "float",
+     "addr": "holding:48:f32:ABCD"
+    },
+    {
+     "name": "f3_kwh",
+     "data_type": "float",
+     "addr": "holding:50:f32:ABCD"
+    },
+    {
+     "name": "f3_pf",
+     "data_type": "float",
+     "addr": "holding:52:f32:ABCD"
+    },
+    {
+     "name": "f3_i",
+     "data_type": "float",
+     "addr": "holding:54:f32:ABCD"
+    },
+    {
+     "name": "f3_thdi",
+     "data_type": "float",
+     "addr": "holding:56:f32:ABCD"
+    },
+    {
+     "name": "f4_kw",
+     "data_type": "float",
+     "addr": "holding:58:f32:ABCD"
+    },
+    {
+     "name": "f4_kwh",
+     "data_type": "float",
+     "addr": "holding:60:f32:ABCD"
+    },
+    {
+     "name": "f4_pf",
+     "data_type": "float",
+     "addr": "holding:62:f32:ABCD"
+    },
+    {
+     "name": "f4_i",
+     "data_type": "float",
+     "addr": "holding:64:f32:ABCD"
+    },
+    {
+     "name": "f4_thdi",
+     "data_type": "float",
+     "addr": "holding:66:f32:ABCD"
+    },
+    {
+     "name": "f5_kw",
+     "data_type": "float",
+     "addr": "holding:68:f32:ABCD"
+    },
+    {
+     "name": "f5_kwh",
+     "data_type": "float",
+     "addr": "holding:70:f32:ABCD"
+    },
+    {
+     "name": "f5_pf",
+     "data_type": "float",
+     "addr": "holding:72:f32:ABCD"
+    },
+    {
+     "name": "f5_i",
+     "data_type": "float",
+     "addr": "holding:74:f32:ABCD"
+    },
+    {
+     "name": "f5_thdi",
+     "data_type": "float",
+     "addr": "holding:76:f32:ABCD"
+    },
+    {
+     "name": "pdu1_i",
+     "data_type": "float",
+     "addr": "holding:78:f32:ABCD"
+    },
+    {
+     "name": "pdu1_kw",
+     "data_type": "float",
+     "addr": "holding:80:f32:ABCD"
+    },
+    {
+     "name": "pdu1_kwh",
+     "data_type": "float",
+     "addr": "holding:82:f32:ABCD"
+    },
+    {
+     "name": "pdu1_v",
+     "data_type": "float",
+     "addr": "holding:84:f32:ABCD"
+    },
+    {
+     "name": "pdu1_temp",
+     "data_type": "float",
+     "addr": "holding:86:f32:ABCD"
+    },
+    {
+     "name": "pdu1_rh",
+     "data_type": "float",
+     "addr": "holding:88:f32:ABCD"
+    },
+    {
+     "name": "pdu2_i",
+     "data_type": "float",
+     "addr": "holding:90:f32:ABCD"
+    },
+    {
+     "name": "pdu2_kw",
+     "data_type": "float",
+     "addr": "holding:92:f32:ABCD"
+    },
+    {
+     "name": "pdu2_kwh",
+     "data_type": "float",
+     "addr": "holding:94:f32:ABCD"
+    },
+    {
+     "name": "pdu2_v",
+     "data_type": "float",
+     "addr": "holding:96:f32:ABCD"
+    },
+    {
+     "name": "pdu2_temp",
+     "data_type": "float",
+     "addr": "holding:98:f32:ABCD"
+    },
+    {
+     "name": "pdu2_rh",
+     "data_type": "float",
+     "addr": "holding:100:f32:ABCD"
+    },
+    {
+     "name": "it_kw",
+     "data_type": "float",
+     "addr": "holding:102:f32:ABCD"
+    },
+    {
+     "name": "pue",
+     "data_type": "float",
+     "addr": "holding:104:f32:ABCD"
+    }
+   ]
+  },
+  {
+   "model_id": "nine-vsd_model",
+   "tags": [
+    {
+     "name": "lvl",
+     "data_type": "float",
+     "addr": "2:1:nc"
+    },
+    {
+     "name": "ps",
+     "data_type": "float",
+     "addr": "2:2:nc"
+    },
+    {
+     "name": "pd",
+     "data_type": "float",
+     "addr": "2:3:nc"
+    },
+    {
+     "name": "sp",
+     "data_type": "float",
+     "addr": "2:4:nc"
+    },
+    {
+     "name": "flow",
+     "data_type": "float",
+     "addr": "2:5:nc"
+    },
+    {
+     "name": "kw",
+     "data_type": "float",
+     "addr": "2:6:nc"
+    },
+    {
+     "name": "sec",
+     "data_type": "float",
+     "addr": "2:7:nc"
+    },
+    {
+     "name": "p1_run",
+     "data_type": "uint16",
+     "addr": "2:8:nc"
+    },
+    {
+     "name": "p1_fault",
+     "data_type": "uint16",
+     "addr": "2:9:nc"
+    },
+    {
+     "name": "p1_hz",
+     "data_type": "float",
+     "addr": "2:10:nc"
+    },
+    {
+     "name": "p1_rpm",
+     "data_type": "float",
+     "addr": "2:11:nc"
+    },
+    {
+     "name": "p1_amp",
+     "data_type": "float",
+     "addr": "2:12:nc"
+    },
+    {
+     "name": "p1_kw",
+     "data_type": "float",
+     "addr": "2:13:nc"
+    },
+    {
+     "name": "p1_temp",
+     "data_type": "float",
+     "addr": "2:14:nc"
+    },
+    {
+     "name": "p1_dc",
+     "data_type": "float",
+     "addr": "2:15:nc"
+    },
+    {
+     "name": "p1_code",
+     "data_type": "float",
+     "addr": "2:16:nc"
+    },
+    {
+     "name": "p2_run",
+     "data_type": "uint16",
+     "addr": "2:17:nc"
+    },
+    {
+     "name": "p2_fault",
+     "data_type": "uint16",
+     "addr": "2:18:nc"
+    },
+    {
+     "name": "p2_hz",
+     "data_type": "float",
+     "addr": "2:19:nc"
+    },
+    {
+     "name": "p2_rpm",
+     "data_type": "float",
+     "addr": "2:20:nc"
+    },
+    {
+     "name": "p2_amp",
+     "data_type": "float",
+     "addr": "2:21:nc"
+    },
+    {
+     "name": "p2_kw",
+     "data_type": "float",
+     "addr": "2:22:nc"
+    },
+    {
+     "name": "p2_temp",
+     "data_type": "float",
+     "addr": "2:23:nc"
+    },
+    {
+     "name": "p2_dc",
+     "data_type": "float",
+     "addr": "2:24:nc"
+    },
+    {
+     "name": "p2_code",
+     "data_type": "float",
+     "addr": "2:25:nc"
+    },
+    {
+     "name": "p3_run",
+     "data_type": "uint16",
+     "addr": "2:26:nc"
+    },
+    {
+     "name": "p3_fault",
+     "data_type": "uint16",
+     "addr": "2:27:nc"
+    },
+    {
+     "name": "p3_hz",
+     "data_type": "float",
+     "addr": "2:28:nc"
+    },
+    {
+     "name": "p3_rpm",
+     "data_type": "float",
+     "addr": "2:29:nc"
+    },
+    {
+     "name": "p3_amp",
+     "data_type": "float",
+     "addr": "2:30:nc"
+    },
+    {
+     "name": "p3_kw",
+     "data_type": "float",
+     "addr": "2:31:nc"
+    },
+    {
+     "name": "p3_temp",
+     "data_type": "float",
+     "addr": "2:32:nc"
+    },
+    {
+     "name": "p3_dc",
+     "data_type": "float",
+     "addr": "2:33:nc"
+    },
+    {
+     "name": "p3_code",
+     "data_type": "float",
+     "addr": "2:34:nc"
+    },
+    {
+     "name": "p4_run",
+     "data_type": "uint16",
+     "addr": "2:35:nc"
+    },
+    {
+     "name": "p4_fault",
+     "data_type": "uint16",
+     "addr": "2:36:nc"
+    },
+    {
+     "name": "p4_hz",
+     "data_type": "float",
+     "addr": "2:37:nc"
+    },
+    {
+     "name": "p4_rpm",
+     "data_type": "float",
+     "addr": "2:38:nc"
+    },
+    {
+     "name": "p4_amp",
+     "data_type": "float",
+     "addr": "2:39:nc"
+    },
+    {
+     "name": "p4_kw",
+     "data_type": "float",
+     "addr": "2:40:nc"
+    },
+    {
+     "name": "p4_temp",
+     "data_type": "float",
+     "addr": "2:41:nc"
+    },
+    {
+     "name": "p4_dc",
+     "data_type": "float",
+     "addr": "2:42:nc"
+    },
+    {
+     "name": "p4_code",
+     "data_type": "float",
+     "addr": "2:43:nc"
+    }
+   ]
+  },
+  {
+   "model_id": "nine-packaging_model",
+   "tags": [
+    {
+     "name": "m1_run",
+     "data_type": "uint16",
+     "addr": "holding:0:u16"
+    },
+    {
+     "name": "m1_fault",
+     "data_type": "uint16",
+     "addr": "holding:1:u16"
+    },
+    {
+     "name": "m1_code",
+     "data_type": "float",
+     "addr": "holding:2:f32:ABCD"
+    },
+    {
+     "name": "m1_speed",
+     "data_type": "float",
+     "addr": "holding:4:f32:ABCD"
+    },
+    {
+     "name": "m1_cycle",
+     "data_type": "float",
+     "addr": "holding:6:f32:ABCD"
+    },
+    {
+     "name": "m1_good",
+     "data_type": "float",
+     "addr": "holding:8:f32:ABCD"
+    },
+    {
+     "name": "m1_rej",
+     "data_type": "float",
+     "addr": "holding:10:f32:ABCD"
+    },
+    {
+     "name": "m1_oee",
+     "data_type": "float",
+     "addr": "holding:12:f32:ABCD"
+    },
+    {
+     "name": "m1_avail",
+     "data_type": "float",
+     "addr": "holding:14:f32:ABCD"
+    },
+    {
+     "name": "m1_perf",
+     "data_type": "float",
+     "addr": "holding:16:f32:ABCD"
+    },
+    {
+     "name": "m1_qual",
+     "data_type": "float",
+     "addr": "holding:18:f32:ABCD"
+    },
+    {
+     "name": "m1_down",
+     "data_type": "float",
+     "addr": "holding:20:f32:ABCD"
+    },
+    {
+     "name": "m1_bowl",
+     "data_type": "float",
+     "addr": "holding:22:f32:ABCD"
+    },
+    {
+     "name": "m1_temp",
+     "data_type": "float",
+     "addr": "holding:24:f32:ABCD"
+    },
+    {
+     "name": "m2_run",
+     "data_type": "uint16",
+     "addr": "holding:26:u16"
+    },
+    {
+     "name": "m2_fault",
+     "data_type": "uint16",
+     "addr": "holding:27:u16"
+    },
+    {
+     "name": "m2_code",
+     "data_type": "float",
+     "addr": "holding:28:f32:ABCD"
+    },
+    {
+     "name": "m2_speed",
+     "data_type": "float",
+     "addr": "holding:30:f32:ABCD"
+    },
+    {
+     "name": "m2_cycle",
+     "data_type": "float",
+     "addr": "holding:32:f32:ABCD"
+    },
+    {
+     "name": "m2_good",
+     "data_type": "float",
+     "addr": "holding:34:f32:ABCD"
+    },
+    {
+     "name": "m2_rej",
+     "data_type": "float",
+     "addr": "holding:36:f32:ABCD"
+    },
+    {
+     "name": "m2_oee",
+     "data_type": "float",
+     "addr": "holding:38:f32:ABCD"
+    },
+    {
+     "name": "m2_avail",
+     "data_type": "float",
+     "addr": "holding:40:f32:ABCD"
+    },
+    {
+     "name": "m2_perf",
+     "data_type": "float",
+     "addr": "holding:42:f32:ABCD"
+    },
+    {
+     "name": "m2_qual",
+     "data_type": "float",
+     "addr": "holding:44:f32:ABCD"
+    },
+    {
+     "name": "m2_down",
+     "data_type": "float",
+     "addr": "holding:46:f32:ABCD"
+    },
+    {
+     "name": "m2_torque",
+     "data_type": "float",
+     "addr": "holding:48:f32:ABCD"
+    },
+    {
+     "name": "m3_run",
+     "data_type": "uint16",
+     "addr": "holding:50:u16"
+    },
+    {
+     "name": "m3_fault",
+     "data_type": "uint16",
+     "addr": "holding:51:u16"
+    },
+    {
+     "name": "m3_code",
+     "data_type": "float",
+     "addr": "holding:52:f32:ABCD"
+    },
+    {
+     "name": "m3_speed",
+     "data_type": "float",
+     "addr": "holding:54:f32:ABCD"
+    },
+    {
+     "name": "m3_cycle",
+     "data_type": "float",
+     "addr": "holding:56:f32:ABCD"
+    },
+    {
+     "name": "m3_good",
+     "data_type": "float",
+     "addr": "holding:58:f32:ABCD"
+    },
+    {
+     "name": "m3_rej",
+     "data_type": "float",
+     "addr": "holding:60:f32:ABCD"
+    },
+    {
+     "name": "m3_oee",
+     "data_type": "float",
+     "addr": "holding:62:f32:ABCD"
+    },
+    {
+     "name": "m3_avail",
+     "data_type": "float",
+     "addr": "holding:64:f32:ABCD"
+    },
+    {
+     "name": "m3_perf",
+     "data_type": "float",
+     "addr": "holding:66:f32:ABCD"
+    },
+    {
+     "name": "m3_qual",
+     "data_type": "float",
+     "addr": "holding:68:f32:ABCD"
+    },
+    {
+     "name": "m3_down",
+     "data_type": "float",
+     "addr": "holding:70:f32:ABCD"
+    },
+    {
+     "name": "m3_stock",
+     "data_type": "float",
+     "addr": "holding:72:f32:ABCD"
+    },
+    {
+     "name": "m4_run",
+     "data_type": "uint16",
+     "addr": "holding:74:u16"
+    },
+    {
+     "name": "m4_fault",
+     "data_type": "uint16",
+     "addr": "holding:75:u16"
+    },
+    {
+     "name": "m4_code",
+     "data_type": "float",
+     "addr": "holding:76:f32:ABCD"
+    },
+    {
+     "name": "m4_speed",
+     "data_type": "float",
+     "addr": "holding:78:f32:ABCD"
+    },
+    {
+     "name": "m4_cycle",
+     "data_type": "float",
+     "addr": "holding:80:f32:ABCD"
+    },
+    {
+     "name": "m4_good",
+     "data_type": "float",
+     "addr": "holding:82:f32:ABCD"
+    },
+    {
+     "name": "m4_rej",
+     "data_type": "float",
+     "addr": "holding:84:f32:ABCD"
+    },
+    {
+     "name": "m4_oee",
+     "data_type": "float",
+     "addr": "holding:86:f32:ABCD"
+    },
+    {
+     "name": "m4_avail",
+     "data_type": "float",
+     "addr": "holding:88:f32:ABCD"
+    },
+    {
+     "name": "m4_perf",
+     "data_type": "float",
+     "addr": "holding:90:f32:ABCD"
+    },
+    {
+     "name": "m4_qual",
+     "data_type": "float",
+     "addr": "holding:92:f32:ABCD"
+    },
+    {
+     "name": "m4_down",
+     "data_type": "float",
+     "addr": "holding:94:f32:ABCD"
+    },
+    {
+     "name": "g120_run",
+     "data_type": "uint16",
+     "addr": "holding:96:u16"
+    },
+    {
+     "name": "g120_fault",
+     "data_type": "uint16",
+     "addr": "holding:97:u16"
+    },
+    {
+     "name": "g120_hz",
+     "data_type": "float",
+     "addr": "holding:98:f32:ABCD"
+    },
+    {
+     "name": "g120_rpm",
+     "data_type": "float",
+     "addr": "holding:100:f32:ABCD"
+    },
+    {
+     "name": "g120_amp",
+     "data_type": "float",
+     "addr": "holding:102:f32:ABCD"
+    },
+    {
+     "name": "g120_torque",
+     "data_type": "float",
+     "addr": "holding:104:f32:ABCD"
+    },
+    {
+     "name": "g120_kw",
+     "data_type": "float",
+     "addr": "holding:106:f32:ABCD"
+    },
+    {
+     "name": "line_oee",
+     "data_type": "float",
+     "addr": "holding:108:f32:ABCD"
+    },
+    {
+     "name": "line_output",
+     "data_type": "float",
+     "addr": "holding:110:f32:ABCD"
+    },
+    {
+     "name": "line_plan",
+     "data_type": "float",
+     "addr": "holding:112:f32:ABCD"
+    },
+    {
+     "name": "line_rate",
+     "data_type": "float",
+     "addr": "holding:114:f32:ABCD"
+    },
+    {
+     "name": "dt_jam",
+     "data_type": "float",
+     "addr": "holding:116:f32:ABCD"
+    },
+    {
+     "name": "dt_material",
+     "data_type": "float",
+     "addr": "holding:118:f32:ABCD"
+    },
+    {
+     "name": "dt_flow",
+     "data_type": "float",
+     "addr": "holding:120:f32:ABCD"
+    },
+    {
+     "name": "dt_other",
+     "data_type": "float",
+     "addr": "holding:122:f32:ABCD"
+    }
+   ]
+  },
+  {
+   "model_id": "nine-wtp",
+   "tags": [
+    {
+     "name": "intake_flow",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/intake_flow"
+    },
+    {
+     "name": "raw_tank_level",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/raw_tank_level"
+    },
+    {
+     "name": "p101a_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/p101a_run"
+    },
+    {
+     "name": "p101b_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/p101b_run"
+    },
+    {
+     "name": "p101b_fault",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/p101b_fault"
+    },
+    {
+     "name": "xv101_open",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/xv101_open"
+    },
+    {
+     "name": "raw_turbidity",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/raw_turbidity"
+    },
+    {
+     "name": "raw_ph",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/raw_ph"
+    },
+    {
+     "name": "coag_dose",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/coag_dose"
+    },
+    {
+     "name": "coag_pump_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/coag_pump_run"
+    },
+    {
+     "name": "coag_tank_level",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/coag_tank_level"
+    },
+    {
+     "name": "flash_mixer_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/flash_mixer_run"
+    },
+    {
+     "name": "floc_speed",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/floc_speed"
+    },
+    {
+     "name": "clarifier_turbidity",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/clarifier_turbidity"
+    },
+    {
+     "name": "sludge_pump_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/sludge_pump_run"
+    },
+    {
+     "name": "filter1_headloss",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/filter1_headloss"
+    },
+    {
+     "name": "filter2_headloss",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/filter2_headloss"
+    },
+    {
+     "name": "filter3_headloss",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/filter3_headloss"
+    },
+    {
+     "name": "filter1_turbidity",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/filter1_turbidity"
+    },
+    {
+     "name": "filter2_turbidity",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/filter2_turbidity"
+    },
+    {
+     "name": "filter3_turbidity",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/filter3_turbidity"
+    },
+    {
+     "name": "filter1_backwash",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/filter1_backwash"
+    },
+    {
+     "name": "filter2_backwash",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/filter2_backwash"
+    },
+    {
+     "name": "filter3_backwash",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/filter3_backwash"
+    },
+    {
+     "name": "backwash_pump_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/backwash_pump_run"
+    },
+    {
+     "name": "air_blower_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/air_blower_run"
+    },
+    {
+     "name": "filtered_flow",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/filtered_flow"
+    },
+    {
+     "name": "fcv201_pos",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/fcv201_pos"
+    },
+    {
+     "name": "cl2_dose",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/cl2_dose"
+    },
+    {
+     "name": "cl2_pump_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/cl2_pump_run"
+    },
+    {
+     "name": "clearwell_level",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/clearwell_level"
+    },
+    {
+     "name": "chlorine_residual",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/chlorine_residual"
+    },
+    {
+     "name": "treated_ph",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/treated_ph"
+    },
+    {
+     "name": "treated_turbidity",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/treated_turbidity"
+    },
+    {
+     "name": "p301a_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/p301a_run"
+    },
+    {
+     "name": "p301b_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/p301b_run"
+    },
+    {
+     "name": "p301c_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/p301c_run"
+    },
+    {
+     "name": "p301a_speed",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/p301a_speed"
+    },
+    {
+     "name": "distribution_pressure",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/distribution_pressure"
+    },
+    {
+     "name": "output_flow",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/output_flow"
+    },
+    {
+     "name": "power_kw",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/power_kw"
+    },
+    {
+     "name": "energy_kwh",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/energy_kwh"
+    },
+    {
+     "name": "bus_voltage",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/bus_voltage"
+    },
+    {
+     "name": "power_factor",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/power_factor"
+    },
+    {
+     "name": "flash_mix_level",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/flash_mix_level"
+    },
+    {
+     "name": "clarifier_rake_run",
+     "data_type": "uint16",
+     "addr": "ns=2;s=Devices/wtp/clarifier_rake_run"
+    },
+    {
+     "name": "cl2_dose_sp",
+     "data_type": "float",
+     "addr": "ns=2;s=Devices/wtp/cl2_dose_sp"
+    }
+   ]
+  }
+ ],
+ "devices": [
+  {
+   "devid": "plant_demo",
+   "model": "nine-plant_demo",
+   "params": {},
+   "overrides": {}
+  },
+  {
+   "devid": "pv_model",
+   "model": "nine-pv_model",
+   "params": {},
+   "overrides": {}
+  },
+  {
+   "devid": "genset_model",
+   "model": "nine-genset_model",
+   "params": {},
+   "overrides": {}
+  },
+  {
+   "devid": "meters_model",
+   "model": "nine-meters_model",
+   "params": {},
+   "overrides": {}
+  },
+  {
+   "devid": "vsd_model",
+   "model": "nine-vsd_model",
+   "params": {},
+   "overrides": {}
+  },
+  {
+   "devid": "packaging_model",
+   "model": "nine-packaging_model",
+   "params": {},
+   "overrides": {}
+  },
+  {
+   "devid": "wtp",
+   "model": "nine-wtp",
+   "params": {},
+   "overrides": {}
+  }
+ ],
+ "instances": [
+  {
+   "inst_id": "demo-modbus",
+   "object": {
+    "inst_name": "demo-modbus",
+    "app_code": "modbusClient",
+    "app_type": "south",
+    "auto_start": true,
+    "host_kind": "builtin",
+    "app_config": {
+     "kind": "tcp",
+     "endpoint": "127.0.0.1:25020",
+     "period": 2
+    },
+    "devices": [
+     {
+      "devid": "pv_model",
+      "bind": {
+       "slave_id": "1"
+      }
+     },
+     {
+      "devid": "meters_model",
+      "bind": {
+       "slave_id": "3"
+      }
+     },
+     {
+      "devid": "packaging_model",
+      "bind": {
+       "slave_id": "2"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "inst_id": "demo-opcua",
+   "object": {
+    "inst_name": "demo-opcua",
+    "app_code": "opcuaClient",
+    "app_type": "south",
+    "auto_start": true,
+    "host_kind": "builtin",
+    "app_config": {
+     "endpoint": "opc.tcp://127.0.0.1:24840",
+     "security_policy": "none",
+     "period": 2,
+     "acquisition_mode": "polling"
+    },
+    "devices": [
+     {
+      "devid": "plant_demo",
+      "bind": {}
+     },
+     {
+      "devid": "wtp",
+      "bind": {}
+     }
+    ]
+   }
+  },
+  {
+   "inst_id": "demo-iec104",
+   "object": {
+    "inst_name": "demo-iec104",
+    "app_code": "iec104Client",
+    "app_type": "south",
+    "auto_start": true,
+    "host_kind": "builtin",
+    "app_config": {
+     "endpoint": "127.0.0.1:24104",
+     "period": 3
+    },
+    "devices": [
+     {
+      "devid": "genset_model",
+      "bind": {}
+     },
+     {
+      "devid": "vsd_model",
+      "bind": {}
+     }
+    ]
+   }
+  }
+ ],
+ "screens": [
+  {
+   "slug": "solar-pv",
+   "file": "screens/solar-pv.json"
+  },
+  {
+   "slug": "genset",
+   "file": "screens/genset.json"
+  },
+  {
+   "slug": "energy-meters",
+   "file": "screens/energy-meters.json"
+  },
+  {
+   "slug": "pump-vsd",
+   "file": "screens/pump-vsd.json"
+  },
+  {
+   "slug": "packaging-line",
+   "file": "screens/packaging-line.json"
+  },
+  {
+   "slug": "wtp-overview",
+   "file": "screens/wtp-overview.json"
+  },
+  {
+   "slug": "wtp-filtration",
+   "file": "screens/wtp-filtration.json"
+  },
+  {
+   "slug": "wtp-highlift",
+   "file": "screens/wtp-highlift.json"
+  },
+  {
+   "slug": "plant-demo",
+   "file": "screens/plant-demo.json"
+  }
+ ]
+}

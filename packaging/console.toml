@@ -35,7 +35,9 @@ stop_timeout_ms = 5_000
 program = "bin/simulator"
 args = ["run", "plant.demo.yaml"]
 health = "http://127.0.0.1:21030/"
-required = false
+# 默认随核心链启动：九屏行业场景演示的数据源（7 因果设备 → Modbus 25020 / OPC UA 24840 / IEC104 24104 从站）；
+# 关掉的话设 required = false 并靠 rsiotctl start simulator 手动拉起。
+required = true
 start_timeout_ms = 30_000
 stop_timeout_ms = 5_000
 
@@ -51,7 +53,9 @@ name = "Web 宿主（管理台 + HMI + 仿真台）"
 template = "host"
 depends_on = ["rsiot"]
 
-# 可选程序：协议仿真器（默认不启，按需 start simulator 即拉起其 Web 台）
+# 协议仿真器：随包 plant.demo.yaml（九屏因果模型）启动；Web 台经外壳「协议仿真台」入口打开。
+# 演示工程（模型/设备/实例/九屏画面）由 seed/ninescreen 在首启时经 rsiotctl 自动灌进核心（只补缺不覆盖；
+# 手动重跑：rsiotctl demo）。
 [[services]]
 id = "simulator"
 name = "协议仿真器"
@@ -93,8 +97,9 @@ service = "simulator"
 [profile.local]
 rsiot_base = "http://127.0.0.1:21000"
 
-[profile.remote]
+# [profile.remote] 默认屏蔽（保留示例，按现场启用后再取消注释）：
 # 远端核心：本地 rsiot 跳过（不启动、运行中则停止），宿主反代到远端并重启；
-# 远端核心不做本机首启口令轮换。示例地址按现场改。
-rsiot_base = "http://10.0.0.1:20000"
-skip = ["rsiot"]
+# 远端核心不做本机首启口令轮换。
+# [profile.remote]
+# rsiot_base = "http://10.0.0.1:20000"
+# skip = ["rsiot"]
