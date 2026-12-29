@@ -322,3 +322,42 @@ fn start_in_remote_profile_never_touches_local_core_and_cli_reports_profile() {
     let _ = stop_services(&config, None, &mut |_| {});
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn profile_env_aliases_new_and_legacy() {
+    use std::process::Command;
+    let dir = temp_dir("env-alias");
+    let config = console(&dir);
+    let run = |new_env: Option<&str>, old_env: Option<&str>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rsiotctl"));
+        command
+            .arg("--config")
+            .arg(&config)
+            .arg("profile")
+            .env_remove("DESKTOP_PROFILE")
+            .env_remove("RSIOT_DESKTOP_PROFILE");
+        if let Some(name) = new_env {
+            command.env("DESKTOP_PROFILE", name);
+        }
+        if let Some(name) = old_env {
+            command.env("RSIOT_DESKTOP_PROFILE", name);
+        }
+        let output = command.output().expect("spawn rsiotctl");
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).to_string(),
+            String::from_utf8_lossy(&output.stderr).to_string(),
+        )
+    };
+    let (code, out, err) = run(None, Some("remote"));
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("remote"), "legacy profile env: {out}");
+    let (code, out, err) = run(Some("remote"), None);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("remote"), "new profile env: {out}");
+    // 新名优先
+    let (code, out, err) = run(Some("remote"), Some("local"));
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("活动 profile：remote"), "{out}");
+    let _ = fs::remove_dir_all(&dir);
+}

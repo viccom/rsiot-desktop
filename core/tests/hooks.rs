@@ -3,8 +3,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
 use rsiot_desktop_core::hooks::{self, HookStage};
-use rsiot_desktop_core::{load_config, Progress};
+use rsiot_desktop_core::load_config;
+#[cfg(unix)]
+use rsiot_desktop_core::Progress;
 
 fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -26,6 +29,7 @@ fn write_config(dir: &Path, body: &str) -> PathBuf {
     path
 }
 
+#[cfg(unix)]
 fn collect_stage(
     cfg: &Path,
     config: &rsiot_desktop_core::LauncherConfig,

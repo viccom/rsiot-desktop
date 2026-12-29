@@ -1,17 +1,13 @@
-//! webapp-host：单口同源 Web 宿主（桌面客户端用，替代 rsiot-web）。
+//! webapp-host：通用单口同源 Web 宿主（桌面客户端用）。
 //!
-//! 一个 origin 托管三套外置前端并反代各自 API，供 iframe 无重登、无闪断切换：
-//! - `/`             → `mounts["admin"]`（SPA fallback）+ `/api/rsiot/*`、`/api/gw/login` → rs-iot 核心
-//! - `/hmi/*`        → `mounts["hmi"]`（资源本就 `/hmi/assets|models`）
-//! - `/sim/*`        → `mounts["sim"]`（控制台副本，资源 `/sim/assets`，API 前缀 `/api/sim`）
-//! - `/__shell`/其余 → 外壳页（顶部导航 + 单 iframe）
+//! 在一个 origin 托管多套外置前端，并反代各自 API，供 iframe 无重登、无闪断切换。
+//! 路由完全由 `console.toml` 声明：
+//! - `[[host.static]]`：任意多个静态挂载（最长前缀 + SPA fallback）；
+//! - `[[host.proxy]]`：任意多条反代（prefix/exact + strip/add_prefix），未知 API 前缀 404；
+//! - `/__shell`：外壳页（顶部导航 + 单 iframe）；`/__ctl/*`：进程编排控制面。
 //!
-//! 反代路径语义（与 rsiot-web 同形）：`/api/rsiot/api/v1/x` → 核心 `/api/v1/x`；
-//! `/api/gw/login` → 核心 `/api/v1/user/login`；`/api/sim/x` → simulator `/api/v1/x`。
-//! 未知 `/api/*` 一律 404（不回落 SPA HTML）；`?token=<jwt>` 转 `Authorization: Bearer`
-//! 并从上游 URL 摘除（EventSource 刷新场景，同 rsiot-web）。
-//!
-//! 配置来自 `console.toml`（`[host]` 段，见 `packaging/console.toml`）。
+//! `?token=<jwt>` 转 `Authorization: Bearer` 并从上游 URL 摘除（EventSource 刷新场景）；
+//! 流式响应（SSE）原样透传。配置来自 `console.toml`（`[host]` 段，见 `packaging/console.toml`）。
 
 pub mod control;
 pub mod routes;
@@ -639,10 +635,10 @@ mod tests {
         assert_eq!(strip_prefix_boundary("/hmi/a.js", "/hmi"), Some("/a.js"));
         assert_eq!(strip_prefix_boundary("/hmix/a.js", "/hmi"), None);
         assert_eq!(
-            strip_prefix_boundary("/api/rsiot/api/v1", "/api/rsiot"),
+            strip_prefix_boundary("/api/core/api/v1", "/api/core"),
             Some("/api/v1")
         );
-        assert_eq!(strip_prefix_boundary("/api/rsiotx", "/api/rsiot"), None);
+        assert_eq!(strip_prefix_boundary("/api/corex", "/api/core"), None);
     }
 
     #[test]

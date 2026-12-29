@@ -119,22 +119,18 @@ fn toml_path(path: &Path) -> String {
     path.display().to_string().replace('\\', "\\\\")
 }
 
-fn write_tiny_seed(dir: &Path) {
-    let seed_dir = dir.join("seed").join("mini");
-    fs::create_dir_all(seed_dir.join("screens")).unwrap();
-    fs::write(
-        seed_dir.join("manifest.json"),
-        r#"{
-  "name": "mini",
-  "title": "Mini",
-  "models": [{"model_id": "m1", "name": "M1"}],
-  "devices": [],
-  "instances": [],
-  "screens": [{"slug": "s1", "file": "screens/s1.json"}]
-}"#,
-    )
-    .unwrap();
-    fs::write(seed_dir.join("screens").join("s1.json"), "{}").unwrap();
+/// 把仓库提交的九屏种子复制到临时配置目录（rsiot-init 以 config_dir/seed_dir 定位）。
+fn copy_seed(src: &Path, dst: &Path) {
+    fs::create_dir_all(dst).unwrap();
+    for entry in fs::read_dir(src).unwrap() {
+        let entry = entry.unwrap();
+        let target = dst.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_seed(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
 }
 
 const PLANT_TEMPLATE: &str = r#"
@@ -191,7 +187,7 @@ fn real_stack_v2_hooks_serve_fronts_and_seed() {
 
     let dir = temp_dir("stack");
     fs::write(dir.join("portable.marker"), b"").unwrap();
-    write_tiny_seed(&dir);
+    copy_seed(&repo_root().join("seed/ninescreen"), &dir.join("seed/ninescreen"));
     let web = repo_root().join("web");
 
     let sim_service = match &sim_bin {
@@ -403,7 +399,44 @@ seed_dir = "seed"
         &[("Authorization", &auth)],
     );
     assert_eq!(status, 200, "devmodels: {models}");
-    assert!(models.contains("m1"), "播种的模型 m1 应在核心: {models}");
+    let models: serde_json::Value = serde_json::from_str(&models).expect("devmodels JSON");
+    let manifest: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(repo_root().join("seed/ninescreen/manifest.json")).unwrap())
+            .expect("seed manifest JSON");
+    let expected_models = manifest["models"].as_array().expect("models");
+    assert_eq!(expected_models.len(), 7);
+    for model in expected_models {
+        let id = model["model_id"].as_str().expect("model_id");
+        assert!(models.get(id).is_some(), "播种的模型 {id} 应在核心: {models}");
+    }
+
+    let (status, devices) = request(
+        &host_addr,
+        "GET",
+        "/api/rsiot/api/v1/devreg",
+        "",
+        &[("Authorization", &auth)],
+    );
+    assert_eq!(status, 200, "devreg: {devices}");
+    let devices: serde_json::Value = serde_json::from_str(&devices).expect("devreg JSON");
+    let expected_devices = manifest["devices"].as_array().expect("devices");
+    assert_eq!(expected_devices.len(), 7);
+    for device in expected_devices {
+        let id = device["devid"].as_str().expect("devid");
+        assert!(devices.get(id).is_some(), "播种的设备 {id} 应在核心: {devices}");
+    }
+
+    let (status, insts) = request(
+        &host_addr,
+        "GET",
+        "/api/rsiot/api/v1/insts",
+        "",
+        &[("Authorization", &auth)],
+    );
+    assert_eq!(status, 200, "insts: {insts}");
+    let insts: serde_json::Value = serde_json::from_str(&insts).expect("insts JSON");
+    assert_eq!(insts.as_object().map(|m| m.len()), Some(3), "九屏种子应播种 3 个实例: {insts}");
+
     let (status, screens) = request(
         &host_addr,
         "GET",
@@ -412,7 +445,12 @@ seed_dir = "seed"
         &[("Authorization", &auth)],
     );
     assert_eq!(status, 200, "screens: {screens}");
-    assert!(screens.contains("s1"), "播种的画面 s1 应在核心: {screens}");
+    let screens: serde_json::Value = serde_json::from_str(&screens).expect("screens JSON");
+    assert_eq!(
+        screens["screens"].as_array().map(|s| s.len()),
+        Some(9),
+        "九屏种子应播种 9 个画面: {screens}"
+    );
 
     // 可选仿真器：显式点名启动（required=false 不随 start 拉起），/api/sim 反代通
     if sim_bin.is_some() {

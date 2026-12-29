@@ -176,7 +176,7 @@ fn spawn_task(ctl: Ctl, kind: &'static str) -> Response {
             }
         };
         let result = if kind == "stop" {
-            // 只停**非常驻**服务（rs-iot / 仿真器…），宿主自己留着——外壳页就是本进程提供的。
+            // 只停**非常驻**服务，宿主自己留着——外壳页就是本进程提供的。
             // 内核 `stop_services` 按拓扑逆序遍历，宿主不在名单里就不会有「先自杀、漏停别人」
             // 的问题，也不需要分两批。
             match load_config(&cfg) {
@@ -270,13 +270,13 @@ mod tests {
         LauncherConfig {
             services: vec![
                 ServiceConfig {
-                    id: "simulator".into(),
-                    program: "bin/simulator".into(),
+                    id: "worker".into(),
+                    program: "bin/worker".into(),
                     ..Default::default()
                 },
                 ServiceConfig {
-                    id: "rsiot".into(),
-                    program: "bin/rs-iot".into(),
+                    id: "core".into(),
+                    program: "bin/core".into(),
                     ..Default::default()
                 },
                 ServiceConfig {
@@ -289,7 +289,7 @@ mod tests {
         }
     }
 
-    /// 方案 2（2026-12-29 用户裁决）：「停止全部」只停后台进程（rs-iot / 仿真器），
+    /// 方案 2（2026-12-29 用户裁决）：「停止全部」只停后台进程，
     /// 常驻控制台（webapp-host）**永不在停止名单里**——它一停外壳页就成僵尸
     /// （真机事故：用户「既不能启动也不能停止」，复盘 §九）。
     #[test]
@@ -299,7 +299,7 @@ mod tests {
             !ids.iter().any(|id| id == "host"),
             "常驻控制台不能被停：{ids:?}"
         );
-        assert_eq!(ids, vec!["simulator".to_string(), "rsiot".to_string()]);
+        assert_eq!(ids, vec!["worker".to_string(), "core".to_string()]);
     }
 
     /// 但除宿主外的每一个后台服务都要停——不能因为「保留宿主」把别人也漏掉。
@@ -316,9 +316,9 @@ mod tests {
         assert_eq!(
             ids,
             vec![
+                "core".to_string(),
                 "extra".to_string(),
-                "rsiot".to_string(),
-                "simulator".to_string()
+                "worker".to_string()
             ]
         );
     }
@@ -355,8 +355,8 @@ mod tests {
             assert!(is_resident(&service), "{program} 应识别为常驻控制台");
         }
         for program in [
-            "bin/rs-iot",
-            "bin/simulator.exe",
+            "bin/core",
+            "bin/worker.exe",
             "bin/rsiotctl.exe",
             "rsiotctl.exe",
         ] {

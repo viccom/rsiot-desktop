@@ -387,3 +387,44 @@ stop_timeout_ms = 2000
     );
     drop(guard);
 }
+
+#[test]
+fn config_env_aliases_new_and_legacy() {
+    let dir = temp_dir("env-alias");
+    let guard = Guard(dir.clone());
+    let config = hook_config(&dir, shell_program());
+
+    let run = |new_env: Option<&Path>, old_env: Option<&Path>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rsiotctl"));
+        command
+            .env_remove("DESKTOP_CONSOLE_CONFIG")
+            .env_remove("RSIOT_DESKTOP_CONFIG")
+            .arg("status");
+        if let Some(path) = new_env {
+            command.env("DESKTOP_CONSOLE_CONFIG", path);
+        }
+        if let Some(path) = old_env {
+            command.env("RSIOT_DESKTOP_CONFIG", path);
+        }
+        let output = command.output().expect("spawn rsiotctl");
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).to_string(),
+            String::from_utf8_lossy(&output.stderr).to_string(),
+        )
+    };
+
+    // 旧名仍可用
+    let (code, out, err) = run(None, Some(&config));
+    assert_eq!(code, 0, "legacy env: {err}\n{out}");
+    assert!(out.contains("core"), "{out}");
+    // 新名可用
+    let (code, out, err) = run(Some(&config), None);
+    assert_eq!(code, 0, "new env: {err}\n{out}");
+    assert!(out.contains("core"), "{out}");
+    // 新名优先于旧名（旧名指向不存在的文件也不影响）
+    let (code, out, err) = run(Some(&config), Some(&dir.join("nope.toml")));
+    assert_eq!(code, 0, "new env must win: {err}\n{out}");
+    assert!(out.contains("core"), "{out}");
+    drop(guard);
+}

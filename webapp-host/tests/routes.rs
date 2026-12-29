@@ -390,3 +390,83 @@ upstream = "core"
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 验收 G2（设计 §10.3.3）：第 4 个静态挂载 + 第 3 个上游只改 `console.toml`，不动 Rust。
+#[tokio::test]
+async fn fourth_static_mount_and_third_upstream_are_config_only() {
+    let (a, log_a) = spawn_upstream().await;
+    let (b, log_b) = spawn_upstream().await;
+    let (c, log_c) = spawn_upstream().await;
+    let dir = fixtures("four-upstreams");
+    let extra = dir.join("extra");
+    std::fs::create_dir_all(&extra).unwrap();
+    std::fs::write(extra.join("index.html"), "<html>EXTRA</html>").unwrap();
+    let config = format!(
+        r#"
+[host]
+listen = "127.0.0.1:21010"
+api_prefixes = ["/api"]
+
+[host.upstreams]
+a = "{a}"
+b = "{b}"
+c = "{c}"
+
+[[host.static]]
+mount = "/"
+dir = "admin"
+spa = true
+
+[[host.static]]
+mount = "/hmi"
+dir = "hmi"
+spa = true
+
+[[host.static]]
+mount = "/sim"
+dir = "sim"
+spa = true
+
+[[host.static]]
+mount = "/extra"
+dir = "extra"
+spa = true
+
+[[host.proxy]]
+mount = "/api/a"
+upstream = "a"
+strip = "/api/a"
+
+[[host.proxy]]
+mount = "/api/b"
+upstream = "b"
+strip = "/api/b"
+add_prefix = "/v1"
+
+[[host.proxy]]
+mount = "/api/c"
+upstream = "c"
+strip = "/api/c"
+"#
+    );
+    let (state, cfg) = state_from_config(&dir, &config);
+    let app = build_router(state, vec![], cfg);
+
+    let (s, _, body) = get(app.clone(), "/extra/").await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert!(body.contains("EXTRA"), "{body}");
+    let (s, _, _) = get(app.clone(), "/api/a/x").await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _, _) = get(app.clone(), "/api/b/y").await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _, _) = get(app, "/api/c/z").await;
+    assert_eq!(s, StatusCode::OK);
+
+    let seen_a = log_a.lock().unwrap().clone();
+    let seen_b = log_b.lock().unwrap().clone();
+    let seen_c = log_c.lock().unwrap().clone();
+    assert_eq!(seen_a[0].path, "/x");
+    assert_eq!(seen_b[0].path, "/v1/y");
+    assert_eq!(seen_c[0].path, "/z");
+    let _ = std::fs::remove_dir_all(&dir);
+}

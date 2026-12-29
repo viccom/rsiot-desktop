@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! P2-T2.6：start/stop 接入外部钩子的生命周期语义（设计 §4.3）。
 //! 顺序文件 `<config_dir>/order` 记录 pre/svc/post 与 prestop/poststop。
 
