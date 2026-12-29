@@ -21,10 +21,15 @@ rs-iot 生态的**通用桌面薄客户端**：Tauri 2 壳 + `rsiotctl` CLI + �
 - `seed/ninescreen/`：演示工程种子（提交物）：`manifest.json`（7 模型/7 设备/3 实例）+ `screens/`（HMI 九屏画面）。
   首启 `start` 在核心就绪后由 `rsiotctl` 回放灌库（只补缺不覆盖）；`packaging/gen-seed.sh` 从
   `simulator-v2/examples/plant-demo-ninescreen.yaml` 与 `hmi-studio-v2/src/screen-assets/*.ts` 重新生成。
-- `packaging/build-package.sh`：组装便携包（`rsiotctl`/`webapp-host`/可选壳 + `bin/{rs-iot,simulator}` +
+- 便携包布局（2026-12-29 用户裁决）：包根**只留壳** `rsiot-desktop.exe`；`rsiotctl`/`webapp-host`/`rs-iot`/`simulator`
+  全在 `bin/`（将来托管的后台程序同置）；仿真器配置 `simulator/{plant.demo.yaml,scripts/}`（不放 `data/`——那是首启
+  生成目录，删它即重置）；`packaging/verify-package-shape.sh` 锁定该形状。
+- 停止语义（方案 2「常驻控制台」）：面板「停止全部」只停后台进程（rs-iot/仿真器），`webapp-host` 常驻不列不停；
+  关窗（`close_behavior = "stop"`）或 `rsiotctl stop` 才是全停。内核 `is_resident()` + `status.resident` 是同一判定源。
+- `packaging/build-package.sh`：组装便携包（可选壳 + `bin/{rsiotctl,webapp-host,rs-iot,simulator}` +
   打包期门禁：`SIMULATOR_FEATURES`（缺省 `default`）静态核对 `plant.demo.yaml` 的 `drivers.*.protocol` 所需 feature ⊆ 声明面——
   本机跑不了 .exe，运行期「driver … is not compiled in」只能靠这条提前拦（2026-12-29 Windows 实测踩到）；
-  `web/` + `console.toml` + `portable.marker` + 仿真器九屏演示模型 + `seed/` + `buildinfo.txt` 逐文件 sha256；可选 `--zip`；
+  `web/` + `console.toml` + `portable.marker` + `simulator/`（九屏演示模型 + Lua）+ `seed/` + `buildinfo.txt` 逐文件 sha256；可选 `--zip`；
   包内 `rsiotctl doctor` 门禁）。
 - `packaging/build-tauri-linux.sh` / `build-tauri-windows.sh`：Docker / cargo-xwin 构建壳。
 

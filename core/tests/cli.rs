@@ -115,12 +115,16 @@ fn status_json_exposes_the_ui_contract() {
             // 引导页据 required 决定「进外壳前必须就绪」的服务集合；缺这个字段时
             // bootstrap.js 会把可选程序也当门槛 → 裁剪包（required=false）永久卡在引导页。
             "required",
+            // 外壳页据 resident 把常驻控制台（webapp-host）从服务列表里剔除，且「停止全部」
+            // 不停它；缺这个字段时宿主行会重新出现、被用户当成「停不掉的后台进程」。
+            "resident",
         ] {
             assert!(item.get(key).is_some(), "status item 缺字段 {key}: {item}");
         }
         assert_eq!(item["alive"], false);
         assert_eq!(item["managed"], false);
         assert!(item["pid"].is_null());
+        assert_eq!(item["resident"], false, "普通后台服务不是常驻控制台");
     }
     let (code, out, _) = ctl(Some(&config), &["status"]);
     assert_eq!(code, 0);

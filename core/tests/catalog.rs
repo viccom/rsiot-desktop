@@ -38,13 +38,14 @@ start_timeout_ms = 30_000
 stop_timeout_ms = 8_000
 
 [catalog.host]
-program = "webapp-host.exe"
+program = "bin/webapp-host.exe"
 args = ["--config", "{data_dir}/host.toml"]
 health = "http://127.0.0.1:21010/"
 
 [catalog.simulator]
 program = "bin/simulator"
 args = ["run", "plant.demo.yaml"]
+cwd = "simulator"
 required = false
 
 [[services]]
@@ -88,7 +89,7 @@ fn templates_merge_into_instances_and_non_empty_fields_override() {
     assert_eq!(rsiot.name.as_deref(), Some("rs-iot 核心"), "实例 name 覆盖");
 
     let host = by("host");
-    assert_eq!(host.program, "webapp-host.exe");
+    assert_eq!(host.program, "bin/webapp-host.exe");
     assert_eq!(
         host.depends_on,
         vec!["rsiot".to_string()],
@@ -104,6 +105,7 @@ fn templates_merge_into_instances_and_non_empty_fields_override() {
         "实例 args 覆盖模板 args"
     );
     assert_eq!(sim.required, Some(false), "模板 required=false 继承");
+    assert_eq!(sim.cwd.as_deref(), Some("simulator"), "模板 cwd 继承");
     assert_eq!(sim.name, None);
 
     // 快照暴露 template（UI 显示来源）
@@ -203,7 +205,7 @@ fn packaging_console_declares_templates_for_every_service() {
     }
     let by = |id: &str| config.services.iter().find(|s| s.id == id).unwrap();
     assert_eq!(by("rsiot").program, "bin/rs-iot");
-    assert_eq!(by("host").program, "webapp-host.exe");
+    assert_eq!(by("host").program, "bin/webapp-host.exe");
     // 宿主依赖整条链（数据源 + 核心）：引导页以「必需服务全绿」为放行门槛，
     // 进外壳时 /api/rsiot 与 /api/sim 两个反代目标必须都已在线。
     assert_eq!(

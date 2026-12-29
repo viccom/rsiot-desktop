@@ -63,7 +63,7 @@ const server = createServer((req, res) => {
   }
   if (p === '/__ctl/status') {
     return json(res, { services: [
-      { id: 'host', name: '宿主', alive: true, healthy: true },
+      { id: 'host', name: 'Web 宿主', alive: true, healthy: true, resident: true },
     ] })
   }
   if (p === '/__ctl/task') return json(res, { running: false })
@@ -113,10 +113,10 @@ try {
   await page.locator('#entries button', { hasText: '管理台' }).click()
   await page.waitForTimeout(400)
   ok((await page.locator('#frame').getAttribute('src')) === '/', 'switching tab still works after deep link')
-  // ⑧ 「停止全部」含 Web 宿主，走宿主自己的 POST /__ctl/stop（纯 HTTP，本机可验）。
-  //   宿主一停本页就断，所以页面必须**先**切到终态说明再发请求，且之后**不再**轮询任何接口
-  //   （上一版用 Tauri IPC + 跳转，真机上 IPC 被拒 → 回落 HTTP → 宿主死 → 页面变僵尸，
-  //   用户看到「既不能启动也不能停止」）。
+  // ⑧ 方案 2「常驻控制台」（2026-12-29 用户裁决）：「停止全部」只停 rsiot / 仿真器，宿主不停。
+  //   宿主活着 → 页面不得切成终态、必须恢复轮询 /__ctl/task 并刷新状态；服务列表不渲染宿主行。
+  //   上一版（stophttp）是「先把 <body> 换成终态说明再 POST /stop 杀宿主」：页面失联、只能关窗
+  //   重开。本场景在那种 app.js 上会 FAIL（终态文案 / 不再轮询 / 宿主行）。
   {
     const page = await browser.newPage()
     await page.addInitScript(() => {
@@ -124,28 +124,51 @@ try {
       window.__TAURI__ = { core: { invoke: async () => { throw new Error('command not allowed on origin') } }, event: { listen: async () => () => {} } }
     })
     const httpCtl = []
+    let stopRequested = false
+    // 宿主在本场景里永远可用；rsiot / 仿真器随「停止全部」变为未运行
+    const services = () => [
+      { id: 'host', name: 'Web 宿主（管理台 + HMI + 仿真台）', alive: true, healthy: true, managed: true, pid: 22460, required: true, skipped: false, resident: true },
+      { id: 'rsiot', name: 'rs-iot 核心', alive: !stopRequested, healthy: !stopRequested, managed: !stopRequested, pid: stopRequested ? null : 100, required: true, skipped: false, resident: false },
+      { id: 'simulator', name: '协议仿真器', alive: !stopRequested, healthy: !stopRequested, managed: !stopRequested, pid: stopRequested ? null : 101, required: true, skipped: false, resident: false },
+    ]
     await page.route('**/__ctl/**', (route) => {
       const u = new URL(route.request().url())
       httpCtl.push(u.pathname + ':' + route.request().method())
-      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'keep', auto_start: false, auto_open: false, profiles: [], profile: 'local', profile_remote: false, rsiot_base: 'http://127.0.0.1:21000', web_entries: [{ id: 'admin', title: '管理台', url: '/', service: 'host', default: true }] }) })
-      if (u.pathname.endsWith('/status')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ services: [{ id: 'host', name: 'Web 宿主', alive: true, healthy: true, required: true, skipped: false }] }) })
-      // 宿主收到 stop 后会先停别人再停自己：对页面来说后续任何请求都该是连接失败
-      if (u.pathname.endsWith('/stop')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'accepted' }) })
+      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'stop', auto_start: false, auto_open: false, profiles: [], profile: 'local', profile_remote: false, rsiot_base: 'http://127.0.0.1:21000', web_entries: [{ id: 'admin', title: '管理台', url: '/', service: 'host', default: true }] }) })
+      if (u.pathname.endsWith('/status')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ services: services() }) })
+      if (u.pathname.endsWith('/stop')) { stopRequested = true; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'accepted' }) }) }
+      if (u.pathname.endsWith('/task')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(stopRequested ? { running: false, kind: 'stop', step: 'stopped', message: '完成', outcome: 'ok', ready: false } : { running: false }) })
       return route.abort('connectionrefused')
     })
     await page.goto(base + '/__shell', { waitUntil: 'domcontentloaded' })
     await page.waitForTimeout(400)
+
+    // 服务列表：宿主行不渲染（常驻控制台），其余两行照常
+    const rowsBefore = await page.locator('#service-rows .row').count()
+    const rowsTextBefore = (await page.locator('#service-rows').innerText()).replace(/\s+/g, ' ')
+    ok(rowsBefore === 2, `服务列表只列后台进程，不含宿主行（行数=${rowsBefore}）`)
+    ok(!rowsTextBefore.includes('Web 宿主'), `宿主行未渲染（实际：${rowsTextBefore}）`)
+    ok(rowsTextBefore.includes('rs-iot 核心') && rowsTextBefore.includes('协议仿真器'), 'rsiot / 仿真器两行照常显示')
+    const note = await page.locator('#close-note').innerText()
+    ok(note.includes('常驻控制台') && note.includes('关闭本窗口会停止全部'), `fine print 写明控制台常驻 + 关窗全停（实际：${note}）`)
+
     httpCtl.length = 0 // 只看点「停止」之后发生的请求
     await page.click('#toggle-services')
     await page.click('#stop')
-    await page.waitForTimeout(1500)
+    await page.waitForTimeout(1800)
     const calls = httpCtl.slice()
     const body = await page.evaluate(() => document.body.innerText)
     ok(calls.includes('/__ctl/stop:POST'), `点「停止全部」→ POST /__ctl/stop（实际：${calls.join(',') || '无'}）`)
-    ok(!calls.some((c) => c.includes('/__ctl/task') || c.includes('/__ctl/status')), `停完不再轮询宿主（宿主已死，轮询只会刷错）（实际：${calls.join(',') || '无'}）`)
-    ok(body.includes('正在停止全部后台服务'), `页面切到终态说明（实际：${body.replace(/\s+/g, ' ').slice(0, 60)}…）`)
-    ok(body.includes('重新打开 rsiot-desktop.exe'), '终态说明写清重启方式')
-    ok(!body.includes('启动核心链'), '终态不再残留任何可点的启停控件')
+    ok(calls.some((c) => c.includes('/__ctl/task')), `宿主存活 → 页面继续轮询 /__ctl/task（实际：${calls.join(',') || '无'}）`)
+    ok(calls.some((c) => c.includes('/__ctl/status')), `停止结束后刷新 /__ctl/status（实际：${calls.join(',') || '无'}）`)
+    ok(!body.includes('正在停止全部后台服务'), '页面不再是终态说明（宿主没死，页面不该被替换）')
+    ok((await page.locator('#stop').count()) === 1 && (await page.locator('#start').count()) === 1, '启停控件仍在（停完可再启动）')
+    const pstep = await page.locator('#pstep').innerText()
+    ok(pstep.includes('已停止'), `进度区显示停止完成（实际：${pstep}）`)
+    const rowsAfter = await page.locator('#service-rows .row').count()
+    ok(rowsAfter === 2, `停完后宿主行仍不渲染（行数=${rowsAfter}）`)
+    const rowsTextAfter = (await page.locator('#service-rows').innerText()).replace(/\s+/g, ' ')
+    ok(rowsTextAfter.includes('未运行') && !rowsTextAfter.includes('运行中'), `rsiot / 仿真器显示未运行（实际：${rowsTextAfter}）`)
     await page.close()
   }
 

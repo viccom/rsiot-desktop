@@ -195,17 +195,19 @@ fn start_seeds_nine_screen_project_and_data_flows_from_simulator() {
         return;
     }
 
-    // 与便携包同构：console.toml + plant.demo.yaml + scripts/*.lua + seed/ninescreen/
+    // 与便携包同构：console.toml + simulator/{plant.demo.yaml,scripts/*.lua} + seed/ninescreen/
     // 服务顺序同样必须与包一致（simulator → rsiot）：本测试是包配置的**唯一**真栈镜像，
     // 顺序写回旧的 rsiot→simulator 就会让「包已改、测试还测旧拓扑」的漂移重演。
+    // 仿真器配置在 simulator/ 子目录、cwd 指向它（与包一致；scripts_root 相对 plant 解析）。
     let dir = temp_dir("pkg");
     fs::write(dir.join("portable.marker"), b"").unwrap();
-    fs::copy(&plant, dir.join("plant.demo.yaml")).unwrap();
-    fs::create_dir_all(dir.join("scripts")).unwrap();
+    let sim_dir = dir.join("simulator");
+    fs::create_dir_all(sim_dir.join("scripts")).unwrap();
+    fs::copy(&plant, sim_dir.join("plant.demo.yaml")).unwrap();
     for lua in LUA {
         fs::copy(
             lua_dir.join(format!("{lua}.lua")),
-            dir.join("scripts").join(format!("{lua}.lua")),
+            sim_dir.join("scripts").join(format!("{lua}.lua")),
         )
         .unwrap();
     }
@@ -228,6 +230,7 @@ id = "simulator"
 name = "协议仿真器"
 program = "{sim}"
 args = ["run", "plant.demo.yaml"]
+cwd = "simulator"
 health = "http://127.0.0.1:21030/"
 start_timeout_ms = 60_000
 stop_timeout_ms = 8_000
@@ -401,7 +404,9 @@ rsiot_base = "http://127.0.0.1:{core_port}"
         );
         std::thread::sleep(Duration::from_millis(250));
     };
-    assert!(pv > 0.0 && pv < 2000.0, "pv_model.station_kw={pv}");
+    // pv_model 的辐照按**本机时钟**算（pv_model.lua：日出 06:00 / 日落 18:00），天黑后 station_kw
+    // 合法地为 0；这里只锁「有数且在量程内」，不锁 >0（否则测试只在白天能过，2026-12-29 晚实测）。
+    assert!(pv >= 0.0 && pv < 2000.0, "pv_model.station_kw={pv}");
     assert!(wtp > 0.0 && wtp < 5000.0, "wtp.intake_flow={wtp}");
     assert!(
         genset > 300.0 && genset < 450.0,

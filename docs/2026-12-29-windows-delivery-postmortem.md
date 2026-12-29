@@ -223,3 +223,75 @@ connection refused。用户面对一个看起来正常、实际全死的界面�
 - 5 轮复测 10/10、117 Rust tests、fmt/clippy 干净、打包门禁 18 项 ok。
 - **真机仍待验**。但本版的风险面已压到最小：壳 = 之前真机跑过的字节；改动全在 HTTP 控制面与包内 `shell/*.js`
   （这两者 Linux 都能逐字节核对并端到端驱动）。
+
+## 十、第五轮：方案 2「常驻控制台」+ 便携包目录重构（2026-12-29 晚）
+
+### 10.1 为什么选方案 2，不选方案 1（壳 IPC）
+
+- **方案 1**（外壳页 → Tauri invoke → 壳停全部 → 窗口跳回引导页）的硬门槛在 Tauri 源码里：
+  `tauri-2.13.1/src/webview/mod.rs:2232` —— 远程页（`!is_local`）调自定义命令要求 `plugin || has_app_acl`，
+  且 `acl.is_none()` 即拒绝。本仓 `src-tauri/capabilities/default.json` 只有 `core:default`，
+  `gen/schemas/acl-manifests.json` 没有 `__app__` manifest → **远程页 invoke 自定义命令必然被拒**。
+  这就是 §9.2 真机「既不能启动也不能停止」的机制根因。要打通需加 `remote.urls` + 应用级 ACL，
+  每一步都只能在真机验，风险面与收益不匹配。
+- **方案 2**：宿主不自杀。「停止全部」只停后台进程；「退出」= 关窗全停（`close_behavior = "stop"`）。
+  关窗路径（`CloseRequested` → `prevent_close` → `stop_services(None)` → `exit(0)`）早就在壳里、与
+  tauri-thin-client 规范 §1 铁律 6 一致，**无需改 Rust**。UX：页面永不断，停完可直接再点「启动核心链」。
+  主路径全是本机测过的 HTTP。
+
+### 10.2 改动
+
+- **内核** `core/src/lib.rs`：`pub fn is_resident()`（program 文件名以 `webapp-host` 起头）；
+  `ServiceStatus.resident`。`rsiotctl stop` 与关窗仍是 `stop_services(None)` = 全停（含宿主）。
+- **宿主** `webapp-host/src/control.rs`：`/__ctl/stop` 只停 `!is_resident` 的服务；删掉「先停别人、再自杀」
+  两批逻辑。空名单跳过——内核 `selected_ids` 把空 Vec 当「全部」，直接传会把宿主也停掉。
+- **外壳页** `app.js`：删 `<body>` 终态替换；`begin('stop')` 与 start 同路（POST → 轮询 `/__ctl/task`
+  → 刷新 `/__ctl/status`）；`renderServices()` 过滤 `resident`（status 数组仍保留宿主——admin/hmi 入口的
+  `service = "host"`，`readyMap()` 靠它判就绪）；fine print 从 `snapshot.close_behavior` 派生。
+- **包布局**（用户裁决，`verify-package-shape.sh` 锁形状）：包根只留 `rsiot-desktop.exe`；
+  `bin/{rsiotctl,webapp-host,rs-iot,simulator}.exe`（将来托管后台程序同置）；`simulator/{plant.demo.yaml,scripts/*.lua}`
+  （`[catalog.simulator] cwd = "simulator"`）。`scripts_root` 相对 **plant 文件**解析
+  （`simulator-v2/crates/sim-core/src/validate.rs:864`），plant 与 scripts 同搬、plant 内容零改。
+  `webapp-host` 的 mounts 在首启生成 host.toml 时已绝对化（`core/src/first_run.rs:417`），exe 搬进 `bin/`
+  不影响；`rsiotctl` 的 config 查找从 exe 目录向上 ≤3 级（`core/src/lib.rs` `resolve_config_path`），
+  `bin/` → 包根能找到 `console.toml`。
+- **没按用户举例放 `data/`**：`data/` 是首启生成目录，README 约定「删 data/ 可重置」；把仿真器配置塞进去，
+  用户一次重置就把仿真器搞坏。改放 `simulator/`，归属也 clearer。
+- **门禁** `verify-package-shape.sh`：加 6 项形状断言（根唯一可执行 / `bin/` 两件 / `simulator/` 两件 /
+  无旧布局特征文件）；平台改按 `bin/rs-iot.exe` 推断，Linux 无壳测试包不再被当成 Windows 包误拒。
+
+### 10.3 验证（Linux 同字节 + 交叉编译）
+
+- `cargo test -j 2 -p rsiot-desktop-core -p webapp-host`：**120 passed / 0 failed**（基线 117 + 本轮 3：
+  `resident_console_is_detected_by_program_stem`、`resident_console_layout_is_pinned`、
+  `stop_all_never_includes_the_resident_console` 等）；`cargo fmt --check` / `clippy -D warnings` 干净。
+- e2e：`bootstrap.mjs` 18 断言不变；`shell_nav.mjs` 场景 ⑧ 改写为方案 2 契约——点「停止全部」后
+  `POST /__ctl/stop` → **继续轮询** `/__ctl/task` → 刷新 `/__ctl/status`，宿主行不渲染，页面无终态替换，
+  启停控件仍在。该场景在上一版 `app.js` 上会 FAIL。
+- 真栈 `seed_provision`（真 rs-iot + 真 simulator，夹具改 `simulator/` 子目录 + cwd）：通过。
+- Linux 包门禁 **22 ok + 1 skip（无壳）**；包内 `bin/rsiotctl doctor` 全 ok。
+- **停止专项 21/21**：`POST /__ctl/stop` → 200 → task 终态 ok → rsiot/simulator 停、**宿主 alive+healthy、
+  21010 仍监听**、外壳页与 `/__ctl/status` 仍 200 → `rsiotctl start` rc=0 → 7/7 设备 5s 内新鲜数据 →
+  CLI `rsiotctl stop` 三服务全停、7 端口全释放。
+- **5 轮复测 10/10**（每轮冷启动 + 「面板停止 → 半存活 → 重启」）：rc=0、三服务健康、7/7 设备有数、
+  9 画面、IEC104 设备数据龄 0.2–0.8s；半存活态 host=(True,True) rsiot/sim=(False,False)，重启后整链回来。
+- Windows 壳：`src-tauri` 本轮**零 Rust 改动**，仅因内嵌 `app.js` 变化重编（`build-tauri-windows.sh`）。
+  打包门禁与真机待验项见 10.5。
+
+### 10.4 顺手修的三个预存在缺陷（披露，均非本轮引入）
+
+- `packaging/build-package.sh` 未设 `RSIOT_DMP_TOKEN` 分支的内嵌 Python 写成真实换行而非 `\n`
+  → `SyntaxError`。之前每次打包都带 token，分支从未被执行；本轮 Linux 测试包触发并修复。
+- `core/tests/seed_provision.rs` 断言 `pv_model.station_kw > 0`：pv_model 按**本机时钟**算辐照
+  （`pv_model.lua` 日出 06:00 / 日落 18:00），天黑后合法地为 0 → 测试只在白天能过（18:44 实测）。
+  改为 `>= 0 && < 2000`（「有数且在量程内」语义不变）。
+- 复测脚本「新鲜数据」把 rtdatas 的秒级时间戳当毫秒（`v[0]/1000`），实际退化为「有点」；本轮改为
+  真实秒龄 < 5s，7/7 仍是 7/7（数据确实新鲜）。
+
+### 10.5 未覆盖 / 真机待验
+
+- 关窗全停（`close_behavior = "stop"` 的 `CloseRequested` 路径）——本机无 WebView，只能真机验。
+- 面板「停止全部」后页面继续可操作、可直接再启动——e2e 用桩宿主验了页面逻辑，真机验真宿主。
+- 包根 cmd 里运行 `bin\rsiotctl.exe`（config 向上查找）——Linux 同布局已验，Windows 待验。
+- 运行期 rs-iot 会在包根自建 `scripts/_lib/`（Lua 共享库，rs-iot 自身约定）与 `pki/`——属运行期目录，
+  不在交付布局内；门禁只认旧布局特征文件 `scripts/plant_demo.lua`，不会误报。

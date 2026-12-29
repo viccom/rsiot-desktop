@@ -2,12 +2,22 @@
 #
 # 三套 Web 前端由单口同源宿主 webapp-host 托管（管理台 / HMI / 仿真器），
 # 壳内 iframe 切换，同源共享登录 cookie 与 SSE。
+#
+# 便携包布局（2026-12-29 用户裁决，verify-package-shape.sh 锁定形状）：
+#   rsiot-desktop.exe      包根唯一可执行文件（壳）
+#   bin/                   rsiotctl.exe / webapp-host.exe / rs-iot.exe / simulator.exe（未来托管后台程序同置）
+#   simulator/             plant.demo.yaml + scripts/*.lua（仿真器自己的配置，cwd 指向此目录）
+#   web/ shell/ seed/      前端 / 外壳页 / 演示工程种子
+#   console.toml           本文件；data/ logs/ .rsiot-desktop/ 运行期生成
 
 [app]
 title = "rs-iot 桌面"
 auto_start = true
 auto_open = true
-close_behavior = "keep"     # keep: 关窗不停服务；stop: 关窗停止全部服务
+# stop（方案 2）：关窗 = 壳停**全部**服务（含 Web 宿主）后退出。面板「停止全部」只停后台进程，
+# 宿主是常驻控制台（不停、不列）；所以「退出」与「停后台」是两个动作，各自语义明确。
+close_behavior = "stop"
+# keep: 关窗不停服务（后台常驻，下次开壳认出它们已在运行）
 state_dir = ".rsiot-desktop"
 log_dir = "logs"
 default_profile = "local"
@@ -31,7 +41,9 @@ start_timeout_ms = 30_000
 stop_timeout_ms = 8_000
 
 [catalog.host]
-program = "webapp-host.exe"
+# 常驻控制台：可执行文件在 bin/（与其他托管后台程序同置，包根只留壳）。「停止全部」**不**停它
+#（外壳页就是它提供的，停了页面即成僵尸）；全停靠关窗（close_behavior = "stop"）或 rsiotctl stop。
+program = "bin/webapp-host.exe"
 args = ["--config", "{data_dir}/host.toml"]
 # 控制面 /__ctl/* 与顶层外壳页 /__shell 要读 **console.toml**（web_entries / app），
 # 而非 --config 那份 host.toml。{config_path} 由内核展开为 console.toml 绝对路径。
@@ -42,7 +54,10 @@ stop_timeout_ms = 5_000
 
 [catalog.simulator]
 program = "bin/simulator"
+# 仿真器配置归 simulator/ 子目录：plant 与 scripts_root（相对 plant 文件解析）一起搬，根目录清爽。
+# 不放 data/ —— 那是首启生成目录，README 约定「删 data/ 可重置」，混放会把仿真器配置一起删掉。
 args = ["run", "plant.demo.yaml"]
+cwd = "simulator"
 health = "http://127.0.0.1:21030/"
 # 默认随核心链启动：九屏行业场景演示的数据源（7 因果设备 → Modbus 25020 / OPC UA 24840 / IEC104 24104 从站）；
 # 关掉的话设 required = false 并靠 rsiotctl start simulator 手动拉起。

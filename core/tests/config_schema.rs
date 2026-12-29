@@ -101,6 +101,49 @@ fn host_mounts_and_profile_are_declared() {
     );
 }
 
+/// 方案 2「常驻控制台」+ 便携包目录重构（2026-12-29 用户裁决）：
+/// - `close_behavior = "stop"`：关窗 = 停全部（含宿主）并退出；面板「停止全部」只停后台。
+/// - 包根只留一个可执行文件（壳）；rsiotctl / webapp-host 与未来所有托管后台程序都在 `bin/`。
+/// - 仿真器配置归 `simulator/`（不放 `data/`：那是首启生成目录，README 约定删它即重置）。
+#[test]
+fn resident_console_layout_is_pinned() {
+    let config = load_config(&demo_config()).unwrap();
+    assert!(
+        matches!(
+            config.app.close_behavior,
+            rsiot_desktop_core::CloseBehavior::Stop
+        ),
+        "演示包关窗必须停全部服务（方案 2 的「退出」语义）"
+    );
+    let by = |id: &str| config.services.iter().find(|s| s.id == id).unwrap();
+    let host = by("host");
+    assert_eq!(host.program, "bin/webapp-host.exe", "宿主可执行文件在 bin/");
+    assert!(rsiot_desktop_core::is_resident(host), "宿主 = 常驻控制台");
+    for id in ["rsiot", "simulator"] {
+        let service = by(id);
+        assert!(
+            service.program.starts_with("bin/"),
+            "{id} 的 program 须在 bin/ 下：{}",
+            service.program
+        );
+        assert!(
+            !rsiot_desktop_core::is_resident(service),
+            "{id} 不是常驻控制台"
+        );
+    }
+    let sim = by("simulator");
+    assert_eq!(
+        sim.cwd.as_deref(),
+        Some("simulator"),
+        "仿真器工作目录 = simulator/（plant 与 scripts 同住该目录）"
+    );
+    assert_eq!(
+        sim.args,
+        vec!["run".to_string(), "plant.demo.yaml".to_string()],
+        "plant 相对 cwd 解析 → simulator/plant.demo.yaml"
+    );
+}
+
 #[test]
 fn web_entries_are_single_origin() {
     let config = load_config(&demo_config()).unwrap();

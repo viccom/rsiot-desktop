@@ -289,6 +289,9 @@ pub struct ServiceStatus {
     /// 是否属于核心链（`required !== false`，D14）。引导页据此决定「进外壳前必须就绪」
     /// 的服务集合：可选程序（如手工裁剪的 simulator）不随 start 拉起，不能把它们当门槛。
     pub required: bool,
+    /// 是否「常驻控制台」服务（见 [`is_resident`]）。外壳页的服务列表不渲染它，
+    /// 面板「停止全部」也不停它；全停只有关窗（`close_behavior = "stop"`）或 CLI `rsiotctl stop`。
+    pub resident: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -798,7 +801,10 @@ pub fn resolve_config_path(explicit: Option<&Path>, prefer_cwd: bool) -> Result<
         }
         dir = current.parent().map(Path::to_path_buf);
     }
-    Err("未找到 console.toml（放在当前目录或 exe 同目录，或设置 RSIOT_DESKTOP_CONFIG）".to_string())
+    Err(
+        "未找到 console.toml（放在当前目录或 exe 同目录/上级目录，或设置 RSIOT_DESKTOP_CONFIG）"
+            .to_string(),
+    )
 }
 
 fn absolute_existing(path: &Path) -> Result<PathBuf, String> {
@@ -929,6 +935,20 @@ fn service_program(config_path: &Path, service: &ServiceConfig) -> PathBuf {
         }
     }
     resolved
+}
+
+/// 是否「常驻控制台」服务：program 的文件名以 `webapp-host` 起头（`.exe` 由 file_stem 去掉，
+/// 同一份 console.toml 两端可用）。
+///
+/// 方案 2（2026-12-29 用户裁决）：外壳页正是 webapp-host 用 HTTP 提供的，宿主一停页面即成僵尸
+/// ——每个按钮都 connection refused，用户「既不能启动也不能停止」（真机事故见复盘 §九）。
+/// 所以宿主是常驻控制台：不进服务列表、不参与「停止全部」。要全部停止只有两条路：
+/// 关窗（`[app] close_behavior = "stop"`，壳按拓扑逆序停完再 exit）或 CLI `rsiotctl stop`。
+pub fn is_resident(service: &ServiceConfig) -> bool {
+    Path::new(service.program.trim())
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| stem.starts_with("webapp-host"))
 }
 
 fn service_name(service: &ServiceConfig) -> String {
@@ -2102,6 +2122,7 @@ pub fn system_status(config_path: &Path) -> Result<Vec<ServiceStatus>, String> {
             skipped: is_skipped,
             // 与 `required_ids`（start 的核心链集合）同一判定，避免两处语义漂移。
             required: service.required != Some(false),
+            resident: is_resident(service),
         });
     }
     Ok(out)
@@ -2999,6 +3020,39 @@ service = "a"
             "Windows：裸名 x 补 .exe"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 常驻控制台判定跨平台、且不被同目录的其他可执行文件误伤（方案 2：只有 webapp-host 常驻）。
+    #[test]
+    fn resident_console_is_detected_by_program_stem() {
+        let service = |program: &str| ServiceConfig {
+            id: "x".into(),
+            program: program.into(),
+            ..Default::default()
+        };
+        for program in [
+            "webapp-host",
+            "webapp-host.exe",
+            "bin/webapp-host.exe",
+            "bin/webapp-host",
+        ] {
+            assert!(
+                is_resident(&service(program)),
+                "{program} 应识别为常驻控制台"
+            );
+        }
+        for program in [
+            "bin/rs-iot",
+            "bin/rs-iot.exe",
+            "bin/simulator",
+            "bin/rsiotctl.exe",
+            "sh",
+        ] {
+            assert!(
+                !is_resident(&service(program)),
+                "{program} 不该被当成常驻控制台"
+            );
+        }
     }
 
     #[test]

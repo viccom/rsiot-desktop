@@ -4,6 +4,10 @@
 //!
 //! 逻辑与 Tauri 命令同源：全部委托 `rsiot-desktop-core`（与 `rsiotctl` 同一套函数），宿主只做
 //! JSON 包装 + 一个 UI 任务态（start/stop 的进度）。仅监听回环（宿主本就 127.0.0.1:21010）。
+//!
+//! 「停止全部」= **常驻控制台**语义（方案 2，2026-12-29 用户裁决）：只停除宿主以外的后台服务，
+//! 宿主自己不停——外壳页正是它提供的，停了页面即成僵尸。全停靠关窗（`close_behavior = "stop"`）
+//! 或 CLI `rsiotctl stop`。
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -16,8 +20,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use rsiot_desktop_core::first_run;
 use rsiot_desktop_core::{
-    active_profile, effective_rsiot_base, load_config, start_services, stop_services,
-    switch_profile, system_status, ui_snapshot, LauncherConfig, Progress, ServiceConfig,
+    active_profile, effective_rsiot_base, is_resident, load_config, start_services, stop_services,
+    switch_profile, system_status, ui_snapshot, LauncherConfig, Progress,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -171,30 +175,17 @@ fn spawn_task(ctl: Ctl, kind: &'static str) -> Response {
             }
         };
         let result = if kind == "stop" {
-            // 退路（外壳页拿不到 Tauri IPC 时才会走到，正常路径是壳的 stop_all）：
-            // 宿主自己把**全部**服务停掉，含本进程。分两批停，顺序要紧 ——
-            // 内核 stop_services 按拓扑逆序遍历（host → rsiot → simulator），一批里把自己
-            // 也放进去会先自杀，剩下的 rs-iot/仿真器就成了占端口的孤儿。
-            // 停完自己后页面必然失联：窗口重开 exe 会由内嵌引导页重新拉起（b0cd2b3 之后
-            // 不再需要「保留宿主才不失联」那个前提）。
+            // 只停**非常驻**服务（rs-iot / 仿真器…），宿主自己留着——外壳页就是本进程提供的。
+            // 内核 `stop_services` 按拓扑逆序遍历，宿主不在名单里就不会有「先自杀、漏停别人」
+            // 的问题，也不需要分两批。
             match load_config(&cfg) {
                 Ok(config) => {
-                    let others = stop_other_ids(&config);
-                    let mine = stop_self_ids(&config);
-                    let first = if others.is_empty() {
+                    let ids = stop_managed_ids(&config);
+                    // 内核把空名单当「全部」（含宿主）：没有可停的后台服务时必须跳过。
+                    if ids.is_empty() {
                         Ok(())
                     } else {
-                        stop_services(&cfg, Some(&others), &mut progress)
-                    };
-                    match first {
-                        Ok(()) => {
-                            if mine.is_empty() {
-                                Ok(())
-                            } else {
-                                stop_services(&cfg, Some(&mine), &mut progress)
-                            }
-                        }
-                        Err(error) => Err(error),
+                        stop_services(&cfg, Some(&ids), &mut progress)
                     }
                 }
                 Err(error) => Err(error),
@@ -250,31 +241,14 @@ async fn dismiss_credentials_handler(State(ctl): State<Ctl>) -> Response {
     }
 }
 
-/// 本进程（宿主）在服务表里的判定：program 名以 `webapp-host` 起头（`.exe` 由 file_stem 去掉）。
-fn is_self(service: &ServiceConfig) -> bool {
-    Path::new(&service.program)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("")
-        .starts_with("webapp-host")
-}
-
-/// 「停止全部」第一批：除宿主自己以外的全部服务。
-fn stop_other_ids(config: &LauncherConfig) -> Vec<String> {
+/// 「停止全部」要停的服务：除常驻控制台（webapp-host）以外的全部。
+/// 常驻判定用内核的 [`is_resident`]（program 文件名以 `webapp-host` 起头），与 `status.resident`
+/// 同一来源——列表里不显示谁，就不停谁。
+fn stop_managed_ids(config: &LauncherConfig) -> Vec<String> {
     config
         .services
         .iter()
-        .filter(|service| !is_self(service))
-        .map(|service| service.id.clone())
-        .collect()
-}
-
-/// 「停止全部」第二批（最后一刀）：宿主自己。
-fn stop_self_ids(config: &LauncherConfig) -> Vec<String> {
-    config
-        .services
-        .iter()
-        .filter(|service| is_self(service))
+        .filter(|service| !is_resident(service))
         .map(|service| service.id.clone())
         .collect()
 }
@@ -313,7 +287,7 @@ mod tests {
                 },
                 ServiceConfig {
                     id: "host".into(),
-                    program: "webapp-host.exe".into(),
+                    program: "bin/webapp-host.exe".into(),
                     ..Default::default()
                 },
             ],
@@ -321,58 +295,83 @@ mod tests {
         }
     }
 
-    /// 「停止全部」必须覆盖宿主自己（2026-12-29 用户复测：面板停不掉宿主，
-    /// 它一直显示「运行中 · 健康 PID …」）。旧实现把宿主整条排除。
+    /// 方案 2（2026-12-29 用户裁决）：「停止全部」只停后台进程（rs-iot / 仿真器），
+    /// 常驻控制台（webapp-host）**永不在停止名单里**——它一停外壳页就成僵尸
+    /// （真机事故：用户「既不能启动也不能停止」，复盘 §九）。
     #[test]
-    fn stop_all_covers_every_service_including_the_host_itself() {
-        let config = sample_config();
-        let mut all = stop_other_ids(&config);
-        all.extend(stop_self_ids(&config));
-        all.sort();
+    fn stop_all_never_includes_the_resident_console() {
+        let ids = stop_managed_ids(&sample_config());
+        assert!(
+            !ids.iter().any(|id| id == "host"),
+            "常驻控制台不能被停：{ids:?}"
+        );
+        assert_eq!(ids, vec!["simulator".to_string(), "rsiot".to_string()]);
+    }
+
+    /// 但除宿主外的每一个后台服务都要停——不能因为「保留宿主」把别人也漏掉。
+    #[test]
+    fn stop_all_covers_every_non_resident_service() {
+        let mut config = sample_config();
+        config.services.push(ServiceConfig {
+            id: "extra".into(),
+            program: "bin/other-daemon".into(),
+            ..Default::default()
+        });
+        let mut ids = stop_managed_ids(&config);
+        ids.sort();
         assert_eq!(
-            all,
+            ids,
             vec![
-                "host".to_string(),
+                "extra".to_string(),
                 "rsiot".to_string(),
                 "simulator".to_string()
-            ],
-            "三个服务都要被停"
+            ]
         );
     }
 
-    /// 但必须分两批、且宿主在最后一批：内核 `stop_services` 按拓扑逆序遍历，
-    /// 同一批里含自己时宿主会第一个死，剩下的 rs-iot / 仿真器漏停成占端口的孤儿。
+    /// 只有宿主时名单为空——调用方据此跳过（内核把空名单当「全部」，会把宿主也停掉）。
     #[test]
-    fn host_is_stopped_last_never_in_the_first_batch() {
-        let config = sample_config();
-        let others = stop_other_ids(&config);
-        assert!(
-            !others.iter().any(|id| id == "host"),
-            "第一批不能含宿主：{others:?}"
-        );
-        assert_eq!(others, vec!["simulator".to_string(), "rsiot".to_string()]);
-        assert_eq!(stop_self_ids(&config), vec!["host".to_string()]);
+    fn resident_only_config_yields_an_empty_stop_list() {
+        let config = LauncherConfig {
+            services: vec![ServiceConfig {
+                id: "host".into(),
+                program: "bin/webapp-host.exe".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(stop_managed_ids(&config).is_empty());
     }
 
-    /// 「自己」的判定要跨平台成立（同一份 console.toml 两端可用：Windows 写
-    /// `webapp-host.exe`、Linux 解析成裸名 `webapp-host`）。
+    /// 常驻判定要跨平台成立（同一份 console.toml 两端可用：Windows 写 `webapp-host.exe`、
+    /// Linux 解析成裸名 `webapp-host`），且不被 bin/ 里其他可执行文件误伤。
     #[test]
-    fn self_detection_covers_platform_program_spellings() {
-        for program in ["webapp-host", "webapp-host.exe", "./webapp-host.exe"] {
+    fn resident_detection_covers_platform_program_spellings() {
+        for program in [
+            "webapp-host",
+            "webapp-host.exe",
+            "bin/webapp-host.exe",
+            "bin/webapp-host",
+        ] {
             let service = ServiceConfig {
                 id: "h".into(),
                 program: program.into(),
                 ..Default::default()
             };
-            assert!(is_self(&service), "{program} 应识别为宿主");
+            assert!(is_resident(&service), "{program} 应识别为常驻控制台");
         }
-        for program in ["bin/rs-iot", "bin/simulator.exe", "rsiotctl.exe"] {
+        for program in [
+            "bin/rs-iot",
+            "bin/simulator.exe",
+            "bin/rsiotctl.exe",
+            "rsiotctl.exe",
+        ] {
             let service = ServiceConfig {
                 id: "x".into(),
                 program: program.into(),
                 ..Default::default()
             };
-            assert!(!is_self(&service), "{program} 不该被当成宿主");
+            assert!(!is_resident(&service), "{program} 不该被当成常驻控制台");
         }
     }
 }

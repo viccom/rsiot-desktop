@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use rsiot_desktop_core::load_config;
 use rsiot_desktop_core::provision::{load_seed, seed_dirs, SeedManifest};
 use serde_json::Value;
 
@@ -359,4 +360,21 @@ fn packaging_console_starts_simulator_so_the_demo_has_data() {
         "仿真器须默认随核心链启动（九屏数据源）"
     );
     assert!(text.contains("plant.demo.yaml"), "仿真器演示模型须随包");
+    // 仿真器配置归 simulator/ 子目录（cwd 指向它，plant 相对 cwd 解析）；根目录只留壳与配置。
+    let config = load_config(&repo_root().join("packaging/console.toml")).unwrap();
+    let sim = config
+        .services
+        .iter()
+        .find(|s| s.id == "simulator")
+        .expect("simulator service");
+    assert_eq!(
+        sim.cwd.as_deref(),
+        Some("simulator"),
+        "仿真器 cwd 须为 simulator/"
+    );
+    assert!(
+        sim.args.iter().any(|a| a == "plant.demo.yaml"),
+        "仿真器须加载 simulator/plant.demo.yaml：{:?}",
+        sim.args
+    );
 }

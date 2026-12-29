@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 组装便携包：壳（可选）+ rsiotctl + webapp-host + bin/{rs-iot,simulator} + web/ + console.toml。
+# 组装便携包：包根只留壳 rsiot-desktop.exe（可选）+ console.toml；其余可执行全在 bin/
+# （rsiotctl / webapp-host / rs-iot / simulator，未来托管后台程序同置）；仿真器配置在 simulator/。
 #
 # 用法：packaging/build-package.sh [--platform linux|windows] [--out <dir>] [--zip]
 # 输入（缺省取本机各仓 release 产物）：
@@ -102,8 +103,9 @@ shutil.rmtree(sys.argv[1], ignore_errors=True)
 PY
 mkdir -p "$PKG/bin" "$PKG/web"
 
-cp "$CTL_BIN" "$PKG/rsiotctl$EXT"
-cp "$HOST_BIN" "$PKG/webapp-host$EXT"
+# 包根唯一可执行文件 = 壳；其余可执行一律 bin/（2026-12-29 用户裁决，verify-package-shape.sh 锁定）
+cp "$CTL_BIN" "$PKG/bin/rsiotctl$EXT"
+cp "$HOST_BIN" "$PKG/bin/webapp-host$EXT"
 cp "$RSIOT_BIN" "$PKG/bin/rs-iot$EXT"
 [[ -n "$SIMULATOR_BIN" ]] && cp "$SIMULATOR_BIN" "$PKG/bin/simulator$EXT"
 [[ -n "$SHELL_BIN" ]] && cp "$SHELL_BIN" "$PKG/rsiot-desktop$EXT"
@@ -128,13 +130,12 @@ import sys, pathlib
 p = pathlib.Path(sys.argv[1]); t = p.read_text()
 # 删除整行 devmodel_catalog_token = "__RSIOT_DMP_TOKEN__"
 out = [ln for ln in t.splitlines() if "__RSIOT_DMP_TOKEN__" not in ln]
-p.write_text("
-".join(out) + "
-")
+p.write_text("\n".join(out) + "\n")
 PY
   echo "[package] 提示：未设 RSIOT_DMP_TOKEN，包内 console.toml 不带 DMP token（云端市场 DMP 显示未配置）" >&2
 fi
 # 仿真器演示模型：九屏行业场景（7 因果设备 / Modbus+OPC UA+IEC104 从站）——HMI 九屏画面的数据源。
+# 归 simulator/ 子目录（plant + scripts 同住；console.toml 的 simulator cwd 指向它）。
 # 原样拷贝（rest.bind 已是 21030 = console.toml 的 simulator_base；从站端口 25020/24840/24104 与
 # seed/ninescreen 的实例 endpoint 逐点对齐）。**不要**对全文 bind 做端口改写——那会把 Modbus
 # 从站也改成 21030 与 REST 撞车（2026-12-29 审查发现）；端口漂移在这里断言失败。
@@ -143,20 +144,20 @@ DEMO_PLANT="$SIM_EXAMPLES/plant-demo-ninescreen.yaml"
 DEMO_SCRIPTS=(plant_demo pv_model genset_model meters_model vsd_model packaging_model wtp)
 if [[ -n "$SIMULATOR_BIN" ]]; then
   [[ -f "$DEMO_PLANT" ]] || { echo "缺少 $DEMO_PLANT" >&2; exit 1; }
-  mkdir -p "$PKG/scripts"
-  cp "$DEMO_PLANT" "$PKG/plant.demo.yaml"
-  grep -q 'rest: { enabled: true, bind: "127.0.0.1:21030"' "$PKG/plant.demo.yaml" \
-    || { echo "plant.demo.yaml 的 rest.bind 不是 127.0.0.1:21030（与 console.toml simulator_base 不一致）" >&2; exit 1; }
+  mkdir -p "$PKG/simulator/scripts"
+  cp "$DEMO_PLANT" "$PKG/simulator/plant.demo.yaml"
+  grep -q 'rest: { enabled: true, bind: "127.0.0.1:21030"' "$PKG/simulator/plant.demo.yaml" \
+    || { echo "simulator/plant.demo.yaml 的 rest.bind 不是 127.0.0.1:21030（与 console.toml simulator_base 不一致）" >&2; exit 1; }
   for lua in "${DEMO_SCRIPTS[@]}"; do
     [[ -f "$SIM_EXAMPLES/scripts/$lua.lua" ]] || { echo "缺少演示脚本 $SIM_EXAMPLES/scripts/$lua.lua" >&2; exit 1; }
-    cp "$SIM_EXAMPLES/scripts/$lua.lua" "$PKG/scripts/"
+    cp "$SIM_EXAMPLES/scripts/$lua.lua" "$PKG/simulator/scripts/"
   done
   # 门禁：包内 plant 需要的协议/能力 feature 必须 ⊆ 声明的 simulator feature 面。
   # 背景（2026-12-29 Windows 实测）：包内 simulator.exe 曾按 rest,lua 裁剪，九屏 plant 的
   # iec104_server 一启动就报「driver iec104_server is not compiled in: iec104 over tcp (feature iec104)」。
   # 本机跑不了 .exe，无法运行时核对，只能在打包期按声明静态核对（映射同 simulator capability.rs）。
-  # 运行期自检（Windows）：bin\simulator.exe check plant.demo.yaml。
-  python3 - "$PKG/plant.demo.yaml" "$SIMULATOR_FEATURES" <<'PY' || exit 1
+  # 运行期自检（Windows）：bin\simulator.exe check simulator\plant.demo.yaml。
+  python3 - "$PKG/simulator/plant.demo.yaml" "$SIMULATOR_FEATURES" <<'PY' || exit 1
 import re, sys
 plant, declared = open(sys.argv[1], encoding="utf-8").read(), sys.argv[2]
 DEFAULT = {"opcua", "modbus", "iec104", "rest", "lua"}
@@ -210,13 +211,13 @@ if re.search(r"^(scripts_root|\s+default_script):", plant, re.M):
 missing = {f: v for f, v in need.items() if f not in have}
 if missing:
     detail = "; ".join(f"feature {f} ← {', '.join(v)}" for f, v in sorted(missing.items()))
-    sys.exit(f"plant.demo.yaml 需要的 simulator feature 未编进包（SIMULATOR_FEATURES={declared!r}）：{detail}\n"
+    sys.exit(f"simulator/plant.demo.yaml 需要的 simulator feature 未编进包（SIMULATOR_FEATURES={declared!r}）：{detail}\n"
              f"→ 用包含这些 feature 的 simulator 二进制重编（cargo xwin build -p simulator --features ...），或在 SIMULATOR_FEATURES 如实声明")
 print(f"[package] simulator feature 门禁通过：plant 需要 {sorted(need)} ⊆ 声明 {sorted(have)}")
 PY
 fi
 # 演示工程种子（提交物）：seed/<name>/manifest.json + screens/*.json，首启由 rsiotctl 回放灌库
-#（模型/设备/实例/画面只补缺不覆盖）。与 plant.demo.yaml 的设备/从站端口由 core/tests/seed_manifest.rs 锁定。
+#（模型/设备/实例/画面只补缺不覆盖）。与 simulator/plant.demo.yaml 的设备/从站端口由 core/tests/seed_manifest.rs 锁定。
 SEED_SRC="$ROOT/seed"
 [[ -d "$SEED_SRC" ]] || { echo "缺少 $SEED_SRC（先跑 packaging/gen-seed.sh 并提交产物）" >&2; exit 1; }
 rsync -a --delete "$SEED_SRC/" "$PKG/seed/"
@@ -255,8 +256,9 @@ PY
   echo "hmi-studio-v2 commit: $(git_of "$WORKSPACE/hmi-studio-v2")"
   echo "build: $BUILD_CMD (rustc $(rustc --version | cut -d' ' -f2))"
   echo "inputs: RSIOT_BIN=$RSIOT_BIN SIMULATOR_BIN=${SIMULATOR_BIN:-<none>} SHELL_BIN=${SHELL_BIN:-<none>}"
-  echo "simulator features: $SIMULATOR_FEATURES（打包期已静态核对 ⊇ plant.demo.yaml 所需；Windows 运行期自检：bin\\simulator.exe check plant.demo.yaml）"
-  echo "simulator demo: plant.demo.yaml <- simulator-v2/examples/plant-demo-ninescreen.yaml (7 devices; rest 21030; slaves modbus 25020 / opcua 24840 / iec104 24104) + scripts/{plant_demo,pv_model,genset_model,meters_model,vsd_model,packaging_model,wtp}.lua"
+  echo "simulator features: $SIMULATOR_FEATURES（打包期已静态核对 ⊇ simulator/plant.demo.yaml 所需；Windows 运行期自检：bin\\simulator.exe check simulator\\plant.demo.yaml）"
+  echo "simulator demo: simulator/plant.demo.yaml <- simulator-v2/examples/plant-demo-ninescreen.yaml (7 devices; rest 21030; slaves modbus 25020 / opcua 24840 / iec104 24104) + simulator/scripts/{plant_demo,pv_model,genset_model,meters_model,vsd_model,packaging_model,wtp}.lua"
+  echo "layout: root exe = rsiot-desktop only; bin/ = rsiotctl webapp-host rs-iot simulator; close_behavior = stop（关窗全停）；面板「停止全部」只停后台（宿主常驻）"
   echo "demo seed: $SEED_SUMMARY <- packaging/gen-seed.sh"
   echo "rs-iot features: ${RSIOT_FEATURES:-<未声明；见调用方构建命令>}"
   echo "web/: admin=$(git_of "$WORKSPACE/rs-iot") hmi=$(git_of "$WORKSPACE/hmi-studio-v2") sim=$(git_of "$SIM_REPO") (sync $(date -r "$ROOT/web/sim/index.html" +%Y-%m-%d))"
@@ -282,7 +284,7 @@ fi
 # 交付字节 = 测过字节：包内 rsiotctl doctor 必须通过（缺程序/端口/可写性）
 echo "[package] doctor（包内）"
 if [[ "$PLATFORM" == linux ]]; then
-  (cd "$PKG" && ./rsiotctl doctor || { echo "包内 doctor 失败" >&2; exit 1; })
+  (cd "$PKG" && ./bin/rsiotctl doctor || { echo "包内 doctor 失败" >&2; exit 1; })
 else
   echo "[package] windows 包：rsiotctl doctor 需在 Windows 上运行验证（本机无法执行 .exe）"
 fi
