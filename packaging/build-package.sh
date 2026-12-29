@@ -34,6 +34,8 @@ case "$PLATFORM" in
   *) echo "不支持 PLATFORM=$PLATFORM" >&2; exit 2 ;;
 esac
 OUT="${OUT:-$ROOT/dist/$PLATFORM}"
+# 归一化为绝对路径：zip 步骤会 cd 进 $OUT，相对路径在那之后会失效（2026-12-29 实测踩到）
+OUT="$(realpath -m "$OUT")"
 PKG="$OUT/rsiot-desktop"
 JOBS="${JOBS:-2}"
 WINDOWS_TARGET="${WINDOWS_TARGET:-x86_64-pc-windows-msvc}"
@@ -126,7 +128,14 @@ if [[ "$PLATFORM" == windows ]]; then
 fi
 : > "$PKG/portable.marker"   # 便携模式：数据落包根 ./data
 
-git_of() { git -C "$1" rev-parse --short HEAD 2>/dev/null || echo unknown; }
+# commit + 工作树是否干净：包里的字节可能来自未提交改动，必须标出来
+git_of() {
+  local head dirty
+  head="$(git -C "$1" rev-parse --short HEAD 2>/dev/null || { echo unknown; return; })"
+  dirty="$(git -C "$1" status --porcelain 2>/dev/null | head -1)"
+  [[ -n "$dirty" ]] && head="$head-dirty"
+  printf '%s' "$head"
+}
 {
   echo "rsiot-desktop portable package ($PLATFORM) built $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "rsiot-desktop commit: $(git_of "$ROOT")"
@@ -146,6 +155,8 @@ echo "[package] 便携包：$PKG（$(du -sh "$PKG" | cut -f1)）"
 if [[ "$ZIP" == 1 ]]; then
   mkdir -p "$OUT"
   ZIP_FILE="$OUT/rsiot-desktop-$PLATFORM-$(date +%Y%m%d).zip"
+  # 先删旧包：zip 默认是「追加/更新」，留着上一次的包会把过期条目混进来
+  python3 -c "import os,sys; os.path.exists(sys.argv[1]) and os.remove(sys.argv[1])" "$ZIP_FILE"
   (cd "$OUT" && zip -qr "$ZIP_FILE" rsiot-desktop)
   echo "[package] zip：$ZIP_FILE（$(du -h "$ZIP_FILE" | cut -f1)）"
 fi
