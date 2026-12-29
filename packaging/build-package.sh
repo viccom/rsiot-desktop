@@ -73,6 +73,16 @@ fi
 HOST_BIN="$BUILD_DIR/webapp-host$EXT"
 CTL_BIN="$BUILD_DIR/rsiotctl$EXT"
 
+# rsiot-init：rs-iot 适配包的初始化工具（Go 单二进制、仅标准库；CGO 关闭可静态交叉）。
+GO_BIN="${GO_BIN:-go}"
+GOOS_TARGET=linux
+[[ "$PLATFORM" == windows ]] && GOOS_TARGET=windows
+INIT_BIN="$ROOT/target/go/rsiot-init$EXT"
+mkdir -p "$ROOT/target/go"
+echo "[package] go build rsiot-init ($GOOS_TARGET/amd64)"
+(cd "$ROOT/adapters/rsiot/rsiot-init" && CGO_ENABLED=0 GOOS="$GOOS_TARGET" GOARCH=amd64 \
+  "$GO_BIN" build -trimpath -o "$INIT_BIN" .)
+
 # 交付字节 = 测过字节：每个输入/产出二进制都得是目标平台的格式。
 verify_platform() {
   local kind="$1" path="$2"
@@ -93,6 +103,7 @@ verify_platform() {
 }
 verify_platform "rsiotctl" "$CTL_BIN"
 verify_platform "webapp-host" "$HOST_BIN"
+verify_platform "rsiot-init" "$INIT_BIN"
 verify_platform "rs-iot" "$RSIOT_BIN"
 verify_platform "simulator" "$SIMULATOR_BIN"
 verify_platform "shell" "$SHELL_BIN"
@@ -106,6 +117,7 @@ mkdir -p "$PKG/bin" "$PKG/web"
 # 包根唯一可执行文件 = 壳；其余可执行一律 bin/（2026-12-29 用户裁决，verify-package-shape.sh 锁定）
 cp "$CTL_BIN" "$PKG/bin/rsiotctl$EXT"
 cp "$HOST_BIN" "$PKG/bin/webapp-host$EXT"
+cp "$INIT_BIN" "$PKG/bin/rsiot-init$EXT"
 cp "$RSIOT_BIN" "$PKG/bin/rs-iot$EXT"
 [[ -n "$SIMULATOR_BIN" ]] && cp "$SIMULATOR_BIN" "$PKG/bin/simulator$EXT"
 [[ -n "$SHELL_BIN" ]] && cp "$SHELL_BIN" "$PKG/rsiot-desktop$EXT"
@@ -255,6 +267,7 @@ PY
   echo "simulator-v2 commit:  $(git_of "$SIM_REPO")"
   echo "hmi-studio-v2 commit: $(git_of "$WORKSPACE/hmi-studio-v2")"
   echo "build: $BUILD_CMD (rustc $(rustc --version | cut -d' ' -f2))"
+  echo "go: $("$GO_BIN" version)"
   echo "inputs: RSIOT_BIN=$RSIOT_BIN SIMULATOR_BIN=${SIMULATOR_BIN:-<none>} SHELL_BIN=${SHELL_BIN:-<none>}"
   echo "simulator features: $SIMULATOR_FEATURES（打包期已静态核对 ⊇ simulator/plant.demo.yaml 所需；Windows 运行期自检：bin\\simulator.exe check simulator\\plant.demo.yaml）"
   echo "simulator demo: simulator/plant.demo.yaml <- simulator-v2/examples/plant-demo-ninescreen.yaml (7 devices; rest 21030; slaves modbus 25020 / opcua 24840 / iec104 24104) + simulator/scripts/{plant_demo,pv_model,genset_model,meters_model,vsd_model,packaging_model,wtp}.lua"

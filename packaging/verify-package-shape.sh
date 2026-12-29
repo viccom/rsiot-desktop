@@ -77,20 +77,24 @@ for asset in "$ROOT"/webapp-host/assets/shell/*; do
   [[ -f "$asset" ]] || continue
   check_content "shell/$name" "$asset" "外壳资产 $name"
 done
-check_marker "bin/rsiotctl$EXT" "admin_password" "core admin_password 字段"
-check_marker "bin/rsiotctl$EXT" "seed_required" "core seed_required 字段"
+# v2 内核（外部钩子 + 声明式宿主）：用只在 v2 源码出现的唯一字面量绑定，
+# 旧 rsiotctl/壳遇到新 console.toml 的 [[hooks]]/[[host.proxy]] 会解析失败。
+check_marker "bin/rsiotctl$EXT" "DESKTOP_CONTEXT_FILE" "core 钩子上下文（v2）"
+check_marker "bin/rsiotctl$EXT" "hook-context.json" "core 钩子上下文文件（v2）"
 # 本轮内核（方案 2 常驻控制台 + bin/ 布局）：用只在本轮源码出现的唯一字面量绑定，
 # 旧 rsiotctl 没有 resident 字段 → 外壳页会把宿主行重新列出来、「停止全部」会把宿主杀掉。
 check_marker "bin/rsiotctl$EXT" "exe 同目录/上级目录" "core 本轮（resident + bin/ 布局）"
-# 壳同样内嵌 core：旧壳遇到新 console.toml 的未知字段会直接解析失败（2026-12-29 事故 #4
-# 就是这个形态：包内壳复用 09:41 旧构建 → 拒绝 admin_password）。所以壳 exe 也要带这个标记。
-[[ -f "$PKG/rsiot-desktop$EXT" ]] && check_marker "rsiot-desktop$EXT" "seed_required" "壳内嵌 core seed_required 字段"
+# 壳同样内嵌 core：旧壳遇到新 console.toml 会直接解析失败，所以壳 exe 也要带 v2 标记。
+[[ -f "$PKG/rsiot-desktop$EXT" ]] && check_marker "rsiot-desktop$EXT" "DESKTOP_CONTEXT_FILE" "壳内嵌 core 钩子上下文（v2）"
+# rsiot-init（Go 单二进制）：新鲜度对 Go 源码 + 子命令字面量
+check_fresh "bin/rsiot-init$EXT" "$ROOT/adapters/rsiot/rsiot-init" "rsiot-init"
+check_marker "bin/rsiot-init$EXT" "rs-iot.toml" "rsiot-init 子命令"
 check_marker "bin/rs-iot$EXT" "iec104Client" "rs-iot iec104 插件（全采集档才编入）"
 
 # ---- D) 形状：根目录只留一个可执行文件；其余可执行在 bin/；仿真器配置在 simulator/ ----
 shape_ok() { echo "ok   形状：$*"; }
 shape_fail() { echo "FAIL 形状：$*" >&2; fail=1; }
-for exe in "bin/rsiotctl$EXT" "bin/webapp-host$EXT"; do
+for exe in "bin/rsiotctl$EXT" "bin/webapp-host$EXT" "bin/rsiot-init$EXT"; do
   [[ -f "$PKG/$exe" ]] && shape_ok "$exe 在 bin/" || shape_fail "缺 $exe（可执行文件须在 bin/）"
 done
 # 包根（maxdepth 1，仅文件）除壳外不得有任何可执行：Windows 看 *.exe，Linux 看可执行位
