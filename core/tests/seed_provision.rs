@@ -218,6 +218,7 @@ fn start_seeds_nine_screen_project_and_data_flows_from_simulator() {
 title = "rsiot-desktop 九屏演示 e2e"
 first_run = true
 auto_start = false
+admin_password = "admin"
 
 [[services]]
 id = "rsiot"
@@ -272,22 +273,21 @@ rsiot_base = "http://127.0.0.1:{core_port}"
         "{summary}"
     );
 
-    // ---- 核心里确实有 7 模型 / 7 设备 / 9 画面 / 3 实例 running ----
-    let creds: Value =
-        serde_json::from_str(&fs::read_to_string(dir.join("data/credentials.json")).unwrap())
-            .unwrap();
-    assert_eq!(creds["applied"], Value::Bool(true), "口令应已轮换到核心");
-    let password = creds["password"].as_str().unwrap();
+    // ---- 固定口令形态：无 credentials.json，admin/admin 直接可登录 ----
+    assert!(
+        !dir.join("data/credentials.json").exists(),
+        "固定口令形态不得生成 credentials.json"
+    );
     let core = format!("127.0.0.1:{core_port}");
     let core = core.as_str();
     let (status, body) = request(
         core,
         "POST",
         "/api/v1/user/login",
-        &format!(r#"{{"user_id":"admin","pass":"{password}"}}"#),
+        r#"{"user_id":"admin","pass":"admin"}"#,
         None,
     );
-    assert_eq!(status, 200, "login: {body}");
+    assert_eq!(status, 200, "admin/admin 应可登录（固定口令形态）：{body}");
     let token = serde_json::from_str::<Value>(&body).unwrap()["token"]
         .as_str()
         .unwrap()

@@ -4,10 +4,9 @@ rsiot-desktop 便携包（Windows x64）
 一键运行
 --------
 1. 解压本目录到任意位置（无需管理员权限；路径建议不要含中文，避免个别 WebView2 场景问题）。
-2. 双击 rsiot-desktop.exe 即可：壳会自动启动后台核心链（rs-iot + webapp-host），
+2. 双击 rsiot-desktop.exe 即可：壳会自动启动后台核心链（rs-iot + webapp-host + 仿真器），
    就绪后自动打开管理台（单窗口内可切 HMI 组态 / 协议仿真台）。
-   首次启动生成 data/rs-iot.toml、data/host.toml、data/credentials.json（0600），
-   壳会弹窗展示随机管理员初始口令——请保存，登录管理台后尽快改密并勾选确认（凭据文件会删除）。
+   **登录：admin / admin**（演示形态固定口令，无随机口令、无凭据文件、无首启弹窗）。
 3. 也可以只用命令行（在包根开一个 cmd：Shift+右键包根目录 →「在此处打开终端」）：
        rsiotctl doctor        检查配置/程序/端口/演示工程种子
        rsiotctl start         启动核心链（rs-iot + webapp-host + 仿真器），核心就绪后自动播种演示工程
@@ -45,8 +44,8 @@ HMI 九屏画面（行业场景演示分组：plant-demo / solar-pv / genset / e
 packaging-line / wtp-overview / wtp-filtration / wtp-highlift）。全部「只补缺不覆盖」：
 在管理台/组态里改过的设备、实例、画面不会被种子冲掉；删掉某个对象后重跑 rsiotctl demo 可补回。
 播种失败不影响核心链启动（start 输出里看「演示工程」行；doctor 的 seed 项）。
-凭据：播种用 data/credentials.json 里的管理员口令；若你已在壳里确认改密并删除了该文件，
-手动播种前先设环境变量 RSIOT_DEMO_PASS=<当前 admin 口令>。
+凭据：播种用固定的 admin/admin（[app] admin_password）。若你已在管理台把口令改掉，
+手动播种前设 RSIOT_DEMO_PASS=<当前口令>。
 
 端口（可在 console.toml 改）
 --------------------------
@@ -57,18 +56,13 @@ packaging-line / wtp-overview / wtp-filtration / wtp-highlift）。全部「只�
 --------
 - 双击 exe 闪退：先在 cmd 里运行 rsiotctl doctor 看输出；多半是 WebView2 Runtime 缺失或端口被占。
 - 端口被占：改 console.toml 里对应端口（同时改 [host] 与 [catalog.*] 的 health）。
-- 登录口令是什么：包内**不带任何口令**。首次启动（双击壳或 rsiotctl start）时才生成：
-  用户名 admin，口令是随机生成的 20 位字符串，保存在 data/credentials.json 的 password 字段
-  （0600），壳的首启弹窗会显示它并可一键复制；同时在核心就绪后自动把核心的 admin/admin
-  换成这个随机口令（`rsiotctl doctor` 里显示 admin 口令已应用到核心）。
-- 忘记口令（文件还在）：在包根执行
-      rsiotctl init --show-password
-  末行会回显当前口令（实测：文件已存在时只回显、不会改写口令，也不影响已登录的会话）。
-- 忘记口令（文件已删，例如你在壳里勾选了「已修改管理员密码」）：若实际没改过密，口令仍在核心库
-  里但本机已无明文——只能整机重置：rsiotctl stop → 删除整个 data/ 目录（会清空本机采集配置、
-  实例、点表、告警等核心数据）→ 下次启动重新首启并给出新口令。注意：删掉 credentials.json 后
-  再 rsiotctl init 生成的**新**口令登不上核心（核心库里是旧随机口令）。生产环境请勿这样操作，
-  应在管理台内改密。
+- 登录口令是什么：**admin / admin**（演示形态固定口令）。data/credentials.json 不再生成，
+  也不会弹口令框。`start` 每次都会确保核心 admin 口令等于 admin（上一版包轮换出的随机口令
+  若 data/credentials.json 还在，会被自动改回 admin——见 `rsiotctl secure-admin`）。
+- 我改了 admin 口令又想回到 admin：在管理台改回即可；或若核心已是别的口令、你已忘记，
+  rsiotctl stop → 删除整个 data/ 目录（清空本机采集配置/实例/点表/告警）→ 下次启动回到 admin/admin。
+- 需要更安全的口令（非演示）：把 console.toml 的 `[app] admin_password` 删掉/改成强口令；
+  删掉后回落到「随机口令 + credentials.json + 首启弹窗」的安全流程。
 - 仿真台打不开：rsiotctl start simulator 或壳上手动启动。
 - HMI 九屏没数：rsiotctl status 看 simulator 是否 healthy；rsiotctl demo 看播种报告；
   管理台「实例」页看 demo-modbus/demo-opcua/demo-iec104 是否 running。

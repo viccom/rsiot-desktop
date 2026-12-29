@@ -15,7 +15,8 @@ rs-iot 生态的**通用桌面薄客户端**：Tauri 2 壳 + `rsiotctl` CLI + �
   - `/`→管理台、`/hmi/`→HMI、`/sim/`→仿真器；`/api/rsiot`+`/api/gw/login`→rs-iot 核心；`/api/sim`→仿真器；`/__shell`→外壳页。
 - `web/`：外置前端 dist（`admin/` 管理台、`hmi/` HMI、`sim/` 仿真器副本 + 前缀重定）。
 - `src-tauri/`：Tauri 壳（单实例/单窗口/关窗行为）。
-- `packaging/console.toml`：唯一配置（服务目录 + host 挂载 + profile + web_entries）。
+- `packaging/console.toml`：唯一配置（服务目录 + host 挂载 + profile + web_entries）；
+  `[app] admin_password = "admin"` = 演示形态固定口令（无随机口令/凭据文件/首启弹窗；删掉则回落到随机口令流程）。
 - `packaging/sync-web.sh`：从各源仓 dist 同步三套外置前端（幂等）。
 - `seed/ninescreen/`：演示工程种子（提交物）：`manifest.json`（7 模型/7 设备/3 实例）+ `screens/`（HMI 九屏画面）。
   首启 `start` 在核心就绪后由 `rsiotctl` 回放灌库（只补缺不覆盖）；`packaging/gen-seed.sh` 从

@@ -146,7 +146,8 @@ pub fn ensure_in(
         write_replacing(&host_toml, text.as_bytes())?;
         host_toml_rewritten = true;
     }
-    if !credentials.is_file() {
+    // 固定口令形态（[app] admin_password）：不生成随机口令、不写凭据文件。
+    if config.app.admin_password.is_none() && !credentials.is_file() {
         let text = render_credentials(&random_admin_password(), now_secs());
         write_private(&credentials, text.as_bytes())?;
         created.credentials = true;
@@ -384,6 +385,63 @@ fn read_credentials_value(path: &Path) -> Result<serde_json::Value, String> {
     let text = fs::read_to_string(path)
         .map_err(|error| format!("读取 {} 失败：{error}", path.display()))?;
     serde_json::from_str(&text).map_err(|error| format!("解析 {} 失败：{error}", path.display()))
+}
+
+/// 固定管理员口令（演示形态）的就位结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FixedPasswordOutcome {
+    /// 口令已是目标值（新库默认 admin/admin，或此前已设过）。
+    AlreadySet,
+    /// 上一版包轮换出的随机口令（credentials.json 还在）被改回目标值。
+    Reset,
+    /// 目标口令能登录（已就位）。
+    Verified,
+}
+
+impl FixedPasswordOutcome {
+    pub fn describe(self) -> &'static str {
+        match self {
+            FixedPasswordOutcome::AlreadySet => "管理员口令已是固定值（admin/admin）",
+            FixedPasswordOutcome::Reset => "管理员口令已重置为固定值（admin/admin）",
+            FixedPasswordOutcome::Verified => "管理员固定口令可登录",
+        }
+    }
+}
+
+/// 固定口令就位（幂等；仅回环核心调用）：目标是让核心 admin 口令 == `password`。
+/// 1. 目标口令能登录 → 已就位；2. 否则若 `credentials.json` 的旧口令能登录 → changepass 改成目标；
+/// 3. 都不行 → Err（口令不一致，需手工处理）。
+pub fn ensure_fixed_admin_password(
+    base_url: &str,
+    data_dir: &Path,
+    username: &str,
+    password: &str,
+) -> Result<FixedPasswordOutcome, String> {
+    if login(base_url, username, password)?.is_some() {
+        return Ok(FixedPasswordOutcome::Verified);
+    }
+    let old = seed_credentials(data_dir)?.and_then(|(_, old_password)| {
+        (!old_password.is_empty() && old_password != password).then_some(old_password)
+    });
+    let Some(old_password) = old else {
+        return Err(format!(
+            "固定口令 {username}/{password} 与核心不一致，且无凭据文件可改回；请手工改密或删除 data/ 重建"
+        ));
+    };
+    let Some(token) = login(base_url, username, &old_password)? else {
+        return Err("固定口令与旧凭据口令均无法登录核心".to_string());
+    };
+    let (status, body) = request_json(
+        base_url,
+        "POST",
+        "/api/v1/user/changepass",
+        Some(&serde_json::json!({"user_id": username, "pass": old_password, "new_pass": password})),
+        Some(&format!("Bearer {token}")),
+    )?;
+    if status != 200 {
+        return Err(format!("changepass 返回 {status}：{}", body.trim()));
+    }
+    Ok(FixedPasswordOutcome::Reset)
 }
 
 /// 若 `credentials.json` 存在且尚未 `applied`，则执行口令轮换并标记；否则返回 None。
@@ -632,6 +690,15 @@ mod tests {
             "用户手改过口令 → 文件口令无效"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fixed_password_outcome_describes_itself() {
+        assert!(FixedPasswordOutcome::AlreadySet
+            .describe()
+            .contains("固定值"));
+        assert!(FixedPasswordOutcome::Reset.describe().contains("重置"));
+        assert!(FixedPasswordOutcome::Verified.describe().contains("可登录"));
     }
 
     #[test]

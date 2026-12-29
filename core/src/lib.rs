@@ -61,6 +61,12 @@ pub struct AppConfig {
     /// 仅 rs-iot 打包形态开启；通用编排配置保持 false，不写用户目录。
     #[serde(default)]
     pub first_run: bool,
+    /// 固定管理员口令（演示/便携包，2026-12-29 用户裁决「演示系统默认 admin/admin，其他不要」）：
+    /// 设置后首启**不生成随机口令、不写 credentials.json、不弹口令框**；`start` 确保
+    /// 核心 admin 口令等于它（上一版包轮换出的随机口令若 credentials.json 还在则改回），
+    /// 演示工程播种用它登录。留空 = 原随机口令流程。
+    #[serde(default)]
+    pub admin_password: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -1661,6 +1667,17 @@ pub fn start_services(
                 format!("当前 profile {profile_label} 指向远端核心 {base}：跳过首启口令轮换"),
                 false,
             );
+        } else if let Some(password) = config.app.admin_password.as_deref() {
+            // 演示形态：固定 admin/admin（不生成随机口令）。非致命：失败只告警。
+            match first_run::ensure_fixed_admin_password(&base, data_dir, "admin", password) {
+                Ok(outcome) => emit(progress, "init", outcome.describe(), false),
+                Err(error) => emit(
+                    progress,
+                    "init",
+                    format!("管理员口令校验未完成（非致命）：{error}"),
+                    false,
+                ),
+            }
         } else {
             match first_run::ensure_admin_rotated(data_dir, &base) {
                 Ok(None) => {}
@@ -1676,21 +1693,34 @@ pub fn start_services(
             }
         }
     }
-    // 演示工程播种（D-DEMO）：包内 seed/*/manifest.json → 回环核心（在口令轮换之后，凭据来自
-    // credentials.json）。只补缺不覆盖；任何失败只告警，不影响核心链启动与退出码。
+    // 演示工程播种（D-DEMO）：包内 seed/*/manifest.json → 回环核心（在口令就位之后）。
+    // 只补缺不覆盖；任何失败只告警，不影响核心链启动与退出码。
     // 远端核心不播（远端有它自己的工程；且本机凭据对远端无意义）。
     if let Some(data_dir) = &data_dir {
         let base = effective_rsiot_base(&config, profile.as_deref());
         if first_run::is_loopback_base(&base) {
-            seed_demo_projects(config_path, data_dir, &base, progress);
+            seed_demo_projects(config_path, &config, data_dir, &base, progress);
         }
     }
     Ok(())
 }
 
+/// 演示工程播种用的核心凭据：固定口令模式直接用 `[app] admin_password`；
+/// 随机口令模式取 credentials.json（见 [`first_run::seed_credentials`]）。
+pub fn demo_credentials(
+    config: &LauncherConfig,
+    data_dir: &Path,
+) -> Result<Option<(String, String)>, String> {
+    if let Some(password) = config.app.admin_password.as_deref() {
+        return Ok(Some(("admin".to_string(), password.to_string())));
+    }
+    first_run::seed_credentials(data_dir)
+}
+
 /// 对 `seed/*/manifest.json` 逐个播种（`start` 自动路径）；凭据不可用 → 一行提示后跳过。
 fn seed_demo_projects(
     config_path: &Path,
+    config: &LauncherConfig,
     data_dir: &Path,
     base: &str,
     progress: &mut dyn FnMut(Progress),
@@ -1699,7 +1729,7 @@ fn seed_demo_projects(
     if seeds.is_empty() {
         return;
     }
-    let credentials = match first_run::seed_credentials(data_dir) {
+    let credentials = match demo_credentials(config, data_dir) {
         Ok(Some(credentials)) => credentials,
         Ok(None) => {
             emit(
@@ -2337,8 +2367,42 @@ fn init(
         .parent()
         .is_some_and(|base| base.join(first_run::PORTABLE_MARKER).is_file());
     let mode = if portable { "portable" } else { "per-user" };
-    let credentials = first_run::read_credentials(&outcome.credentials)?;
+    let fixed = config.app.admin_password.clone();
+    let credentials = if fixed.is_some() {
+        None // 固定口令形态：无凭据文件
+    } else {
+        first_run::read_credentials(&outcome.credentials)?
+    };
     let label = |created: bool| if created { "已生成" } else { "已存在" };
+    if let Some(password) = fixed {
+        if json {
+            let value = serde_json::json!({
+                "data_dir": outcome.data_dir,
+                "mode": mode,
+                "admin_password": password,
+                "rsiot_toml": {"path": outcome.rsiot_toml, "created": outcome.created.rsiot_toml},
+                "host_toml": {"path": outcome.host_toml, "created": outcome.created.host_toml},
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
+            );
+        } else {
+            println!("数据目录：{}（{mode}）", outcome.data_dir.display());
+            println!(
+                "rs-iot.toml	{}	{}",
+                label(outcome.created.rsiot_toml),
+                outcome.rsiot_toml.display()
+            );
+            println!(
+                "host.toml	{}	{}",
+                label(outcome.created.host_toml),
+                outcome.host_toml.display()
+            );
+            println!("管理员口令：{password}（[app] admin_password 固定，无凭据文件/首启弹框）");
+        }
+        return Ok(());
+    }
     if json {
         let value = serde_json::json!({
             "data_dir": outcome.data_dir,
@@ -2561,6 +2625,13 @@ pub fn run_cli(args: &[String]) -> Result<i32, CliError> {
                 .rsiot_base
                 .clone()
                 .unwrap_or_else(|| "http://127.0.0.1:21000".to_string());
+            if let Some(password) = config.app.admin_password.as_deref() {
+                let outcome =
+                    first_run::ensure_fixed_admin_password(&base, &data_dir, "admin", password)
+                        .map_err(CliError::runtime)?;
+                println!("{}", outcome.describe());
+                return Ok(EXIT_OK);
+            }
             match first_run::ensure_admin_rotated(&data_dir, &base).map_err(CliError::runtime)? {
                 None => println!("无需轮换：凭据文件不存在或口令已应用"),
                 Some(outcome) => println!("{}", outcome.describe()),
@@ -2583,7 +2654,7 @@ pub fn run_cli(args: &[String]) -> Result<i32, CliError> {
                 )));
             }
             let data_dir = first_run::data_dir(&config_path, &config).map_err(CliError::runtime)?;
-            let credentials = match first_run::seed_credentials(&data_dir) {
+            let credentials = match demo_credentials(&config, &data_dir) {
                 Ok(Some(credentials)) => Some(credentials),
                 Ok(None) => None,
                 Err(error) => return Err(CliError::runtime(error)),

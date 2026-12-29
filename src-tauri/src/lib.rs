@@ -10,7 +10,8 @@
 //! `open_web_entry` 校验服务就绪后以 `web-entry` 事件回发，外壳页只改 iframe src
 //! （三套前端同源 → 共享登录 cookie 与 SSE）；不再为新入口叠第二个 WebView 窗口。
 //! 首启凭据（T2）由 `initial_credentials` 读出、外壳页展示，`dismiss_credentials`
-//! 在用户勾选「已改密」后删除 `credentials.json`。
+//! 在用户勾选「已改密」后删除 `credentials.json`。固定口令形态（`[app] admin_password`，
+//! 演示便携包）没有凭据文件、不弹口令框——`initial_credentials` 直接返回 None。
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -190,7 +191,17 @@ async fn start(app: tauri::AppHandle, ids: Option<Vec<String>>) -> Result<(), St
             Err(error) => Err(error),
         };
         update_task(&handle, |task| match &result {
-            Ok(()) => task.finish(true, "全部服务已就绪"),
+            Ok(()) => {
+                // 保留最后一条进度（核心链就绪后还有「管理员口令…」「演示工程…」两条），
+                // 别用一句笼统的「全部服务已就绪」把它盖掉——演示播种失败要在界面上看得见。
+                let detail = task.message.trim().to_string();
+                let message = if detail.is_empty() {
+                    "全部服务已就绪".to_string()
+                } else {
+                    format!("全部服务已就绪 · {detail}")
+                };
+                task.finish(true, message);
+            }
             Err(error) => task.finish(false, error.clone()),
         });
     });
@@ -296,6 +307,10 @@ async fn initial_credentials() -> Result<Option<CredentialsView>, String> {
         let path = config_path()?;
         let config = load_config(&path)?;
         if !config.app.first_run {
+            return Ok(None);
+        }
+        // 固定口令形态（[app] admin_password，演示便携包）：无凭据文件、不弹口令框。
+        if config.app.admin_password.is_some() {
             return Ok(None);
         }
         // 远端核心：本机生成的随机口令对远端无意义，不弹本机凭据。

@@ -11,10 +11,12 @@ close_behavior = "keep"     # keep: 关窗不停服务；stop: 关窗停止全�
 state_dir = ".rsiot-desktop"
 log_dir = "logs"
 default_profile = "local"
-# 首启生成（T2）：首次 start/init 在数据目录生成 rsiot.toml / host.toml / credentials.json
-# （强随机 jwt_secret + admin 口令 0600）。包根有 portable.marker → ./data，否则 per-user。
-# 服务 args 里的 {data_dir} 由内核在启动前替换为实际数据目录。
+# 首启生成（T2）：首次 start/init 在数据目录生成 rsiot.toml / host.toml（强随机 jwt_secret）。
+# 包根有 portable.marker → ./data，否则 per-user。服务 args 里的 {data_dir} 由内核替换。
 first_run = true
+# 演示便携包：固定管理员口令 admin/admin（不生成随机口令、无 credentials.json、无首启弹框）；
+# start 会确保核心 admin 口令等于它，演示工程播种用它登录。
+admin_password = "admin"
 
 # --- 服务目录（D9）：随包内置模板，实例只写 id/name 与覆盖项 ---
 [catalog.rsiot]
