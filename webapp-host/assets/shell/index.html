@@ -1,37 +1,57 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>rs-iot 桌面</title>
-<style>
-  html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, sans-serif; }
-  #bar { display: flex; gap: 4px; align-items: center; padding: 6px 10px;
-         background: #1f2937; color: #e5e7eb; }
-  #bar .title { font-weight: 600; margin-right: 10px; }
-  #bar button { background: #374151; color: #e5e7eb; border: 0; padding: 6px 14px;
-                border-radius: 6px; cursor: pointer; }
-  #bar button.active { background: #2563eb; }
-  #frame { width: 100%; height: calc(100% - 44px); border: 0; display: block; }
-</style>
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <div id="bar">
-    <span class="title">rs-iot 桌面</span>
-    <button data-url="/" class="active">管理台</button>
-    <button data-url="/hmi/">HMI 组态</button>
-    <button data-url="/sim/">协议仿真台</button>
-    <!-- 预留：AI 助手浮层挂点（B 阶段） -->
+  <header id="bar">
+    <span class="title" id="title">rs-iot 桌面</span>
+    <nav id="entries" class="entries" aria-label="Web 入口"></nav>
+    <span class="spacer"></span>
+    <span class="busy" id="busy" hidden>启动中…</span>
+    <button id="toggle-services" title="后台服务面板">服务</button>
+  </header>
+
+  <div class="err-banner" id="error" role="alert" hidden></div>
+
+  <main id="stage">
+    <iframe id="frame" referrerpolicy="same-origin" title="rs-iot Web"></iframe>
+    <div class="placeholder" id="placeholder">正在启动后台服务…</div>
+  </main>
+
+  <aside id="services" class="drawer" hidden>
+    <div class="panel">
+      <h2>后台服务 <span class="hint" id="sub"></span></h2>
+      <div class="toolbar">
+        <button class="primary" id="start">启动核心链</button>
+        <button id="refresh">刷新</button>
+        <button class="danger" id="stop">停止全部</button>
+      </div>
+      <div class="progress" id="progress" hidden>
+        <div class="pstep" id="pstep"></div>
+        <div class="pmsg" id="pmsg"></div>
+      </div>
+      <div class="rows" id="service-rows"></div>
+      <p class="fine" id="close-note"></p>
+    </div>
+  </aside>
+
+  <div class="modal" id="cred-modal" hidden>
+    <div class="modal-card">
+      <h2>首次启动：管理员初始口令</h2>
+      <p>核心配置已在本机生成（强随机 JWT 密钥、仅监听回环地址）。请保存下面的口令，
+        登录管理台后尽快修改；勾选确认后凭据文件将从磁盘删除。</p>
+      <div class="cred-row"><span>用户名</span><code id="cred-user">admin</code></div>
+      <div class="cred-row"><span>口令</span><code id="cred-pass"></code><button id="cred-copy">复制</button></div>
+      <label class="check"><input type="checkbox" id="cred-done"> 我已在管理台修改管理员密码</label>
+      <div class="toolbar"><button class="primary" id="cred-close" disabled>关闭并删除凭据文件</button></div>
+      <p class="fine" id="cred-path"></p>
+    </div>
   </div>
-  <iframe id="frame" src="/" referrerpolicy="same-origin"></iframe>
-  <script>
-    function show(url, btn) {
-      document.getElementById('frame').src = url;
-      for (const b of document.querySelectorAll('#bar button')) b.classList.remove('active');
-      btn.classList.add('active');
-    }
-    document.querySelectorAll('#bar button').forEach((b) => {
-      b.addEventListener('click', () => show(b.dataset.url, b));
-    });
-  </script>
+
+  <script src="app.js"></script>
 </body>
 </html>

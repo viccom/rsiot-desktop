@@ -17,6 +17,10 @@ rs-iot 生态的**通用桌面薄客户端**：Tauri 2 壳 + `rsiotctl` CLI + �
 - `src-tauri/`：Tauri 壳（单实例/单窗口/关窗行为）。
 - `packaging/console.toml`：唯一配置（服务目录 + host 挂载 + profile + web_entries）。
 - `packaging/sync-web.sh`：从各源仓 dist 同步三套外置前端（幂等）。
+- `packaging/build-package.sh`：组装便携包（`rsiotctl`/`webapp-host`/可选壳 + `bin/{rs-iot,simulator}` +
+  `web/` + `console.toml` + `portable.marker` + 仿真器演示模型 + `buildinfo.txt` 逐文件 sha256；可选 `--zip`；
+  包内 `rsiotctl doctor` 门禁）。
+- `packaging/build-tauri-linux.sh` / `build-tauri-windows.sh`：Docker / cargo-xwin 构建壳。
 
 ## 前端外置（T4/T5）
 
@@ -34,16 +38,36 @@ rs-iot 生态的**通用桌面薄客户端**：Tauri 2 壳 + `rsiotctl` CLI + �
 独立部署（非桌面）对应能力：`rsiot-web` 支持 `dist` / `RSIOT_WEB_DIST` 外置目录（缺省内嵌
 `frontend-v2/dist`）；`simulator-v2` 支持 `rest.console_dir` 外置控制台（缺省内嵌）。
 
+## 首启、数据目录与 CLI
+
+```bash
+rsiotctl init [--show-password]   # 首启生成（幂等）：rs-iot.toml / host.toml / credentials.json(0600)
+rsiotctl doctor [--json]          # 自检：配置 / 数据目录 / 程序 / 端口 / 可写性（问题 → 退出码 3）
+rsiotctl start [id...]            # 不点名只起核心链；可选程序（required=false）须显式点名
+rsiotctl stop [id...]             # 不点名停止全部
+rsiotctl status [--json] | snapshot
+```
+
+退出码：`0` 成功 · `2` 用法/配置错误 · `3` 运行失败或 doctor 发现问题。
+
+- 数据目录（D4）：包根有 `portable.marker` → `./data`；否则 per-user（Linux
+  `$XDG_DATA_HOME|~/.local/share/rsiot-desktop`，Windows `%LOCALAPPDATA%\rsiot-desktop`）。
+- `console.toml` 开启 `[app] first_run = true` 后，`start` 会先幂等生成核心/宿主配置
+  （强随机 `jwt_secret`、loopback、`mqtt.host=""`、随机 admin 口令），服务 `args`/`env`
+  中的 `{data_dir}` 在启动前替换为实际目录。
+- 便携包放 `portable.marker` 即可整包免安装；桌面壳首次启动弹出初始口令，勾选已改密后删除凭据文件。
+
 ## 构建
 
 ```bash
 cargo test -j 2 -p rsiot-desktop-core -p webapp-host   # 内核 + 宿主
 cargo clippy -j 2 -p webapp-host -p rsiot-desktop-core --all-targets -- -D warnings
-# 壳（需 Tauri 依赖）：Windows 用 cargo xwin；Linux 用 Docker（WebKitGTK）
+# 壳（需 Tauri/GUI 依赖）：Windows 用 cargo xwin；Linux 用 Docker（WebKitGTK），见 packaging/build-tauri-linux.sh
 ```
 
 ## 状态
 
-T1（内核复制+服务目录）、T3（单口宿主 `webapp-host`）、T4（前端外置 + dist 复制重定）、
-T5（`rsiot-web` 可选外置 dist）已落地并通过测试；T2 首启模块已落（集成测试待补）、
-T6 CLI、T7 壳、T8 打包/真机 见 `rs-iot/docs/designs/2026-12-28-thin-client-a-plan.md`（`TCA`）。
+T1（内核复制+服务目录）、T2（首启配置/凭据/占位符）、T3（单口宿主 `webapp-host`）、
+T4（前端外置 + dist 复制重定）、T5（`rsiot-web` 可选外置 dist）、T6（CLI 契约 + doctor +
+退出码）、T7（单窗口壳：iframe 切换 / 服务抽屉 / 首启凭据弹窗；真机断言待做）已落地；
+T8 打包/真机 见 `rs-iot/docs/designs/2026-12-28-thin-client-a-plan.md`（`TCA`）。

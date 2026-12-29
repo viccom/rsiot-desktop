@@ -49,10 +49,16 @@ pub struct AppConfig {
     /// 默认 profile（local/remote）。桌面版用于本地/远程核心切换。
     #[serde(default)]
     pub default_profile: Option<String>,
+    /// 首启生成核心/宿主配置与凭据（TCA-T2）：开启后 `start`/`init` 调用
+    /// [`first_run::ensure`]，服务 `args`/`env` 支持 `{data_dir}` 占位符。
+    /// 仅 rs-iot 打包形态开启；通用编排配置保持 false，不写用户目录。
+    #[serde(default)]
+    pub first_run: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct ServiceConfig {
+    #[serde(default)]
     pub id: String,
     #[serde(default)]
     pub name: Option<String>,
@@ -431,11 +437,32 @@ fn service_program(config_path: &Path, service: &ServiceConfig) -> PathBuf {
         || raw.starts_with('\\')
         || raw.contains('/')
         || raw.contains('\\');
-    let resolved = if looks_like_path {
-        resolve_relative(&config_dir(config_path), raw)
-    } else {
-        PathBuf::from(raw)
-    };
+    if !looks_like_path {
+        // 裸程序名（便携包把 webapp-host.exe 放在 console.toml 同目录）：先找包根同名文件，
+        // 再按平台互补扩展名（Linux 配置写 `x.exe` 而磁盘是 `x`；Windows 反之），
+        // 都没有才交给 PATH 解析。
+        let base = config_dir(config_path);
+        let local = base.join(raw);
+        if local.is_file() {
+            return local;
+        }
+        #[cfg(not(windows))]
+        if let Some(stem) = raw.strip_suffix(".exe") {
+            let plain = base.join(stem);
+            if plain.is_file() {
+                return plain;
+            }
+        }
+        #[cfg(windows)]
+        if local.extension().is_none() {
+            let with_exe = local.with_extension("exe");
+            if with_exe.is_file() {
+                return with_exe;
+            }
+        }
+        return PathBuf::from(raw);
+    }
+    let resolved = resolve_relative(&config_dir(config_path), raw);
     // Windows: a config shared with Linux may name `bin/simulator` while the
     // shipped image is `bin\simulator.exe`. Prefer the file that exists so the
     // same console.toml works on both platforms.
@@ -445,6 +472,22 @@ fn service_program(config_path: &Path, service: &ServiceConfig) -> PathBuf {
             let with_exe = resolved.with_extension("exe");
             if with_exe.is_file() {
                 return with_exe;
+            }
+        }
+    }
+    // The mirror case: the packaged config names `webapp-host.exe` while a
+    // Linux/macOS image ships as `webapp-host`. Strip the suffix only when the
+    // suffixed file is absent and the plain one exists.
+    #[cfg(not(windows))]
+    {
+        if !resolved.is_file()
+            && resolved
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        {
+            let plain = resolved.with_extension("");
+            if plain.is_file() {
+                return plain;
             }
         }
     }
@@ -852,6 +895,7 @@ fn start_one(
     service: &ServiceConfig,
     state_path: &Path,
     state: &mut StateFile,
+    data_dir: Option<&Path>,
 ) -> Result<u32, String> {
     if let Some(existing) = state.services.get(&service.id) {
         if process_alive(existing) {
@@ -874,11 +918,27 @@ fn start_one(
         .try_clone()
         .map_err(|error| format!("复制日志句柄失败：{error}"))?;
 
+    let args: Vec<String> = match data_dir {
+        Some(dir) => service
+            .args
+            .iter()
+            .map(|value| first_run::expand_placeholders(value, dir))
+            .collect(),
+        None => service.args.clone(),
+    };
+    let envs: BTreeMap<String, String> = match data_dir {
+        Some(dir) => service
+            .env
+            .iter()
+            .map(|(key, value)| (key.clone(), first_run::expand_placeholders(value, dir)))
+            .collect(),
+        None => service.env.clone(),
+    };
     let mut command = Command::new(&program);
     command
-        .args(&service.args)
+        .args(&args)
         .current_dir(&cwd)
-        .envs(&service.env)
+        .envs(&envs)
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr));
@@ -1033,6 +1093,16 @@ fn wait_healthy(
     }
 }
 
+/// 核心链集合：`required` 未显式设为 false 的服务（可选程序不随 `start` 拉起，D14）。
+fn required_ids(config: &LauncherConfig) -> BTreeSet<String> {
+    config
+        .services
+        .iter()
+        .filter(|service| service.required != Some(false))
+        .map(|service| service.id.clone())
+        .collect()
+}
+
 fn selected_ids(
     config: &LauncherConfig,
     requested: Option<&[String]>,
@@ -1079,7 +1149,28 @@ pub fn start_services(
 ) -> Result<(), String> {
     let config = load_config(config_path)?;
     let _lock = OrchestratorLock::acquire(config_path, &config)?;
-    let selected = selected_ids(&config, requested, true)?;
+    // 未点名 id 时只起核心链（required != false）；可选程序须显式 `start <id>`（D14）。
+    let selected = match requested {
+        None => required_ids(&config),
+        Some(ids) => selected_ids(&config, Some(ids), true)?,
+    };
+    // 首启生成（T2）：核心/宿主配置与凭据幂等落盘，并把 `{data_dir}` 展开进服务参数。
+    let data_dir = if config.app.first_run {
+        let outcome = first_run::ensure(config_path, &config)?;
+        emit(
+            progress,
+            "init",
+            if outcome.created.any() {
+                format!("首启配置已生成：{}", outcome.data_dir.display())
+            } else {
+                format!("首启配置就绪：{}", outcome.data_dir.display())
+            },
+            false,
+        );
+        Some(outcome.data_dir)
+    } else {
+        None
+    };
     let order = topo_order(&config)?;
     let state_path = state_path(config_path, &config);
     let mut state = load_state(&state_path);
@@ -1127,13 +1218,41 @@ pub fn start_services(
             format!("启动 {}…", service_name(&service)),
             false,
         );
-        let pid = start_one(config_path, &config, &service, &state_path, &mut state)?;
+        let pid = start_one(
+            config_path,
+            &config,
+            &service,
+            &state_path,
+            &mut state,
+            data_dir.as_deref(),
+        )?;
         emit(
             progress,
             "ready",
             format!("{} 已就绪（PID {pid}）", service_name(&service)),
             true,
         );
+    }
+    // 首启随机 admin 口令落到核心（T2）：核心首启只认 admin/admin，这里在核心 ready 后
+    // 用默认口令换成本地生成的随机口令。幂等、非致命：失败只告警（doctor 可见，可重试）。
+    if let Some(data_dir) = &data_dir {
+        let base = config
+            .host
+            .rsiot_base
+            .clone()
+            .unwrap_or_else(|| "http://127.0.0.1:21000".to_string());
+        match first_run::ensure_admin_rotated(data_dir, &base) {
+            Ok(None) => {}
+            Ok(Some(outcome)) => emit(progress, "init", outcome.describe(), false),
+            Err(error) => emit(
+                progress,
+                "init",
+                format!(
+                    "管理员口令轮换未完成（非致命）：{error}；核心就绪后可运行 rsiotctl secure-admin 重试"
+                ),
+                false,
+            ),
+        }
     }
     Ok(())
 }
@@ -1354,25 +1473,372 @@ pub fn system_status(config_path: &Path) -> Result<Vec<ServiceStatus>, String> {
     Ok(out)
 }
 
-pub fn run_cli(args: &[String]) -> Result<(), String> {
+/// CLI 退出码契约（TCA-T6）：0 成功；2 用法/配置错误；3 运行失败或 doctor 发现问题。
+pub const EXIT_OK: i32 = 0;
+pub const EXIT_USAGE: i32 = 2;
+pub const EXIT_RUNTIME: i32 = 3;
+
+const HELP: &str = "用法: rsiotctl [--config console.toml] <status [--json] | start [id...] | stop [id...] | init [--show-password] | secure-admin | doctor [--json] | snapshot>
+
+  status   服务状态（默认命令）
+  start    启动服务；不点名只起核心链，可选程序须 start <id>
+  stop     停止服务；不点名停止全部
+  init     首启生成 rsiot.toml / host.toml / credentials.json（幂等）
+  secure-admin  把 credentials.json 的随机口令应用到核心（start 后自动执行；失败可重试）
+  doctor   自检：配置 / 数据目录 / 程序 / 端口 / 可写性（发现问题退出码 3）
+  snapshot UI 快照（JSON）
+
+退出码：0 成功；2 用法或配置错误；3 运行失败或 doctor 发现问题。";
+
+/// 带退出码的 CLI 错误。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliError {
+    pub code: i32,
+    pub message: String,
+}
+
+impl CliError {
+    fn usage(message: impl Into<String>) -> Self {
+        Self {
+            code: EXIT_USAGE,
+            message: message.into(),
+        }
+    }
+
+    fn runtime(message: impl Into<String>) -> Self {
+        Self {
+            code: EXIT_RUNTIME,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for CliError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+/// `doctor` 单项检查结果。
+#[derive(Debug, Clone, Serialize)]
+pub struct DoctorItem {
+    pub kind: String,
+    /// ok | pending | missing | fail | free | listening | disabled
+    pub status: String,
+    pub target: String,
+    pub detail: String,
+}
+
+/// `doctor` 报告：`problems` = missing/fail 项数；`ok = problems == 0`。
+#[derive(Debug, Clone, Serialize)]
+pub struct DoctorReport {
+    pub ok: bool,
+    pub problems: usize,
+    pub items: Vec<DoctorItem>,
+}
+
+impl DoctorReport {
+    fn push(
+        &mut self,
+        kind: &str,
+        status: &str,
+        target: impl std::fmt::Display,
+        detail: impl std::fmt::Display,
+    ) {
+        if status == "missing" || status == "fail" {
+            self.problems += 1;
+        }
+        self.items.push(DoctorItem {
+            kind: kind.to_string(),
+            status: status.to_string(),
+            target: target.to_string(),
+            detail: detail.to_string(),
+        });
+    }
+
+    fn print_text(&self) {
+        for item in &self.items {
+            println!(
+                "{:<20} {:<9} {}{}",
+                item.kind,
+                item.status,
+                item.target,
+                if item.detail.is_empty() {
+                    String::new()
+                } else {
+                    format!("\t{}", item.detail)
+                }
+            );
+        }
+    }
+}
+
+/// 自检：配置、数据目录与首启文件、各服务程序是否可定位、健康端口占用、目录可写性。
+///
+/// 只读探测（创建数据目录与写一个探针文件后即删）；配置错误以 `Err` 返回（退出码 2）。
+pub fn doctor(config_path: &Path) -> Result<DoctorReport, String> {
+    let config = load_config(config_path)?;
+    let mut report = DoctorReport {
+        ok: true,
+        problems: 0,
+        items: Vec::new(),
+    };
+    report.push(
+        "config",
+        "ok",
+        config_path.display(),
+        format!("{} 个服务", config.services.len()),
+    );
+
+    let portable = config_path
+        .parent()
+        .is_some_and(|base| base.join(first_run::PORTABLE_MARKER).is_file());
+    let data_dir = if config.app.first_run {
+        match first_run::data_dir(config_path, &config) {
+            Ok(dir) => {
+                report.push(
+                    "data",
+                    "ok",
+                    dir.display(),
+                    if portable { "portable" } else { "per-user" },
+                );
+                Some(dir)
+            }
+            Err(error) => {
+                report.push("data", "fail", "-", error);
+                None
+            }
+        }
+    } else {
+        report.push("data", "disabled", "-", "未开启 [app] first_run");
+        None
+    };
+    match &data_dir {
+        Some(dir) => {
+            for file in ["rs-iot.toml", "host.toml"] {
+                let path = dir.join(file);
+                if path.is_file() {
+                    report.push(file, "ok", path.display(), "");
+                } else {
+                    report.push(
+                        file,
+                        "pending",
+                        path.display(),
+                        "运行 rsiotctl init（或 start）生成",
+                    );
+                }
+            }
+            // 凭据文件：不仅看存在，还要看随机口令是否已真正应用到核心。
+            let creds = dir.join("credentials.json");
+            match first_run::read_credentials(&creds) {
+                Err(error) => report.push("credentials.json", "fail", creds.display(), error),
+                Ok(None) => report.push(
+                    "credentials.json",
+                    "pending",
+                    creds.display(),
+                    "运行 rsiotctl init（或 start）生成",
+                ),
+                Ok(Some((username, _))) => {
+                    let applied = std::fs::read_to_string(&creds)
+                        .ok()
+                        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+                        .map(|value| value["applied"].clone())
+                        .unwrap_or(serde_json::Value::Null);
+                    match applied {
+                        serde_json::Value::Bool(true) => report.push(
+                            "credentials.json",
+                            "ok",
+                            creds.display(),
+                            format!("{username} 口令已应用到核心"),
+                        ),
+                        serde_json::Value::String(_) => report.push(
+                            "credentials.json",
+                            "ok",
+                            creds.display(),
+                            "核心口令已手动修改；凭据文件可删除",
+                        ),
+                        _ => report.push(
+                            "credentials.json",
+                            "pending",
+                            creds.display(),
+                            "尚未应用到核心：start 后自动轮换，或运行 rsiotctl secure-admin",
+                        ),
+                    }
+                }
+            }
+            probe_writable(dir)
+                .map(|_| report.push("writable", "ok", dir.display(), ""))
+                .unwrap_or_else(|error| report.push("writable", "fail", dir.display(), error));
+        }
+        None => {
+            let dir = state_dir(config_path, &config);
+            probe_writable(&dir)
+                .map(|_| report.push("writable", "ok", dir.display(), "状态目录"))
+                .unwrap_or_else(|error| report.push("writable", "fail", dir.display(), error));
+        }
+    }
+
+    for service in &config.services {
+        let program = service_program(config_path, service);
+        let raw = service.program.trim();
+        let looks_like_path = raw.starts_with('.')
+            || raw.starts_with('/')
+            || raw.starts_with('\\')
+            || raw.contains('/')
+            || raw.contains('\\');
+        let found = program.is_file() || (!looks_like_path && found_in_path(raw));
+        let kind = format!("bin:{}", service.id);
+        if found {
+            report.push(&kind, "ok", program.display(), "");
+        } else {
+            report.push(
+                &kind,
+                "missing",
+                program.display(),
+                format!("program = {raw:?}"),
+            );
+        }
+        if let Some(health) = service
+            .health
+            .as_deref()
+            .map(str::trim)
+            .filter(|spec| !spec.is_empty())
+        {
+            match health_endpoint(health) {
+                Some(addr) => {
+                    let listening =
+                        TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok();
+                    report.push(
+                        &format!("port:{}", service.id),
+                        if listening { "listening" } else { "free" },
+                        addr,
+                        health,
+                    );
+                }
+                None => report.push(
+                    &format!("port:{}", service.id),
+                    "fail",
+                    health,
+                    "无法解析 host:port",
+                ),
+            }
+        }
+    }
+    report.ok = report.problems == 0;
+    Ok(report)
+}
+
+fn found_in_path(name: &str) -> bool {
+    let Some(paths) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&paths).any(|dir| {
+        let candidate = dir.join(name);
+        let direct = candidate.is_file();
+        #[cfg(windows)]
+        let direct = direct
+            || (candidate.extension().is_none() && candidate.with_extension("exe").is_file());
+        direct
+    })
+}
+
+/// 从健康探针 `tcp://host:port` / `http://host:port/path` 取出 socket 地址。
+fn health_endpoint(spec: &str) -> Option<std::net::SocketAddr> {
+    let (_, rest) = spec.split_once("://")?;
+    let authority = rest.split(['/', '?']).next()?;
+    authority.parse().ok()
+}
+
+fn probe_writable(dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|error| format!("创建失败：{error}"))?;
+    let probe = dir.join(".write-probe");
+    fs::write(&probe, b"ok").map_err(|error| format!("不可写：{error}"))?;
+    let _ = fs::remove_file(&probe);
+    Ok(())
+}
+
+/// `init`：首启生成（幂等）；`--json` 机器可读；`--show-password` 才把口令打到 stdout。
+fn init(
+    config_path: &Path,
+    config: &LauncherConfig,
+    json: bool,
+    show_password: bool,
+) -> Result<(), String> {
+    let outcome = first_run::ensure(config_path, config)?;
+    let portable = config_path
+        .parent()
+        .is_some_and(|base| base.join(first_run::PORTABLE_MARKER).is_file());
+    let mode = if portable { "portable" } else { "per-user" };
+    let credentials = first_run::read_credentials(&outcome.credentials)?;
+    let label = |created: bool| if created { "已生成" } else { "已存在" };
+    if json {
+        let value = serde_json::json!({
+            "data_dir": outcome.data_dir,
+            "mode": mode,
+            "rsiot_toml": {"path": outcome.rsiot_toml, "created": outcome.created.rsiot_toml},
+            "host_toml": {"path": outcome.host_toml, "created": outcome.created.host_toml},
+            "credentials": {"path": outcome.credentials, "created": outcome.created.credentials},
+            "password": if show_password { credentials.as_ref().map(|(_, p)| p) } else { None },
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
+        );
+    } else {
+        println!("数据目录：{}（{mode}）", outcome.data_dir.display());
+        println!(
+            "rs-iot.toml\t{}\t{}",
+            label(outcome.created.rsiot_toml),
+            outcome.rsiot_toml.display()
+        );
+        println!(
+            "host.toml\t{}\t{}",
+            label(outcome.created.host_toml),
+            outcome.host_toml.display()
+        );
+        println!(
+            "credentials.json\t{}\t{}（0600；桌面壳首启展示，勾选已改密后自删）",
+            label(outcome.created.credentials),
+            outcome.credentials.display()
+        );
+        if show_password {
+            if let Some((user, password)) = credentials {
+                println!("{user} 初始口令：{password}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// CLI 入口：返回进程退出码（见 [`EXIT_OK`] / [`EXIT_USAGE`] / [`EXIT_RUNTIME`]）。
+pub fn run_cli(args: &[String]) -> Result<i32, CliError> {
     let mut config_arg: Option<PathBuf> = None;
     let mut json = false;
+    let mut show_password = false;
     let mut positional = Vec::new();
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
             "--config" => {
                 index += 1;
-                let value = args.get(index).ok_or("--config 需要参数")?;
+                let value = args
+                    .get(index)
+                    .ok_or_else(|| CliError::usage("--config 需要参数"))?;
                 if value.starts_with("--") {
-                    return Err(format!("--config 需要文件路径，收到 {value}"));
+                    return Err(CliError::usage(format!(
+                        "--config 需要文件路径，收到 {value}"
+                    )));
                 }
                 config_arg = Some(PathBuf::from(value));
             }
             "--json" => json = true,
+            "--show-password" => show_password = true,
             "-h" | "--help" => {
-                println!("用法: rsiotctl [--config console.toml] <status [--json] | start [id...] | stop [id...] | snapshot>");
-                return Ok(());
+                println!("{HELP}");
+                return Ok(EXIT_OK);
+            }
+            other if other.starts_with("--") => {
+                return Err(CliError::usage(format!("未知选项 {other}")))
             }
             other => positional.push(other.to_string()),
         }
@@ -1380,14 +1846,25 @@ pub fn run_cli(args: &[String]) -> Result<(), String> {
     }
     let command = positional.first().map(String::as_str).unwrap_or("status");
     let ids: Vec<String> = positional.iter().skip(1).cloned().collect();
-    let config_path = resolve_config_path(config_arg.as_deref(), true)?;
+    let config_path = resolve_config_path(config_arg.as_deref(), true).map_err(CliError::usage)?;
+    // 配置错误一律归类为「用法错误」（退出码 2），与运行期失败（3）区分。
+    let config = load_config(&config_path).map_err(CliError::usage)?;
+    // 点名的服务 id 在启动前校验：未知 id 属用法错误（2），不是运行失败（3）。
+    if matches!(command, "start" | "stop") {
+        for id in &ids {
+            if !config.services.iter().any(|service| &service.id == id) {
+                return Err(CliError::usage(format!("未知服务 id：{id}")));
+            }
+        }
+    }
     match command {
         "status" => {
-            let status = system_status(&config_path)?;
+            let status = system_status(&config_path).map_err(CliError::runtime)?;
             if json {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&status).map_err(|error| error.to_string())?
+                    serde_json::to_string_pretty(&status)
+                        .map_err(|error| CliError::runtime(error.to_string()))?
                 );
             } else {
                 for item in status {
@@ -1402,15 +1879,55 @@ pub fn run_cli(args: &[String]) -> Result<(), String> {
                     );
                 }
             }
-            Ok(())
+            Ok(EXIT_OK)
         }
         "snapshot" => {
-            let snapshot = ui_snapshot(&config_path)?;
+            let snapshot = ui_snapshot(&config_path).map_err(CliError::runtime)?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&snapshot).map_err(|error| error.to_string())?
+                serde_json::to_string_pretty(&snapshot)
+                    .map_err(|error| CliError::runtime(error.to_string()))?
             );
-            Ok(())
+            Ok(EXIT_OK)
+        }
+        "init" => {
+            init(&config_path, &config, json, show_password).map_err(CliError::runtime)?;
+            Ok(EXIT_OK)
+        }
+        "secure-admin" => {
+            if !config.app.first_run {
+                return Err(CliError::usage(
+                    "console.toml 未开启 [app] first_run：无需首启口令轮换",
+                ));
+            }
+            let data_dir = first_run::data_dir(&config_path, &config).map_err(CliError::runtime)?;
+            let base = config
+                .host
+                .rsiot_base
+                .clone()
+                .unwrap_or_else(|| "http://127.0.0.1:21000".to_string());
+            match first_run::ensure_admin_rotated(&data_dir, &base).map_err(CliError::runtime)? {
+                None => println!("无需轮换：凭据文件不存在或口令已应用"),
+                Some(outcome) => println!("{}", outcome.describe()),
+            }
+            Ok(EXIT_OK)
+        }
+        "doctor" => {
+            let report = doctor(&config_path).map_err(CliError::runtime)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report)
+                        .map_err(|error| CliError::runtime(error.to_string()))?
+                );
+            } else {
+                report.print_text();
+                if !report.ok {
+                    println!();
+                    println!("发现 {} 个问题（missing/fail）", report.problems);
+                }
+            }
+            Ok(if report.ok { EXIT_OK } else { EXIT_RUNTIME })
         }
         "start" => {
             let requested = if ids.is_empty() {
@@ -1421,6 +1938,8 @@ pub fn run_cli(args: &[String]) -> Result<(), String> {
             start_services(&config_path, requested, &mut |progress| {
                 println!("{}\t{}", progress.step, progress.message);
             })
+            .map_err(CliError::runtime)?;
+            Ok(EXIT_OK)
         }
         "stop" => {
             let requested = if ids.is_empty() {
@@ -1431,10 +1950,12 @@ pub fn run_cli(args: &[String]) -> Result<(), String> {
             stop_services(&config_path, requested, &mut |progress| {
                 println!("{}\t{}", progress.step, progress.message);
             })
+            .map_err(CliError::runtime)?;
+            Ok(EXIT_OK)
         }
-        other => Err(format!(
-            "未知命令 {other}（可用：status/start/stop/snapshot）"
-        )),
+        other => Err(CliError::usage(format!(
+            "未知命令 {other}（可用：status/start/stop/init/secure-admin/doctor/snapshot）"
+        ))),
     }
 }
 
@@ -1536,6 +2057,64 @@ service = "a"
         )
         .unwrap();
         assert!(validate_config(&bad_web).unwrap_err().contains("http://"));
+    }
+
+    #[test]
+    fn program_resolution_prefers_the_image_that_exists() {
+        let dir = temp_dir("program");
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        fs::write(dir.join("bin/tool"), b"").unwrap();
+        fs::write(dir.join("bin/app.exe"), b"").unwrap();
+        let config_path = dir.join("console.toml");
+        let service = |program: &str| ServiceConfig {
+            id: "x".into(),
+            program: program.into(),
+            ..Default::default()
+        };
+        #[cfg(windows)]
+        {
+            // 磁盘无 tool.exe → 按配置原样返回 bin/tool
+            assert_eq!(
+                service_program(&config_path, &service("bin/tool")),
+                dir.join("bin/tool")
+            );
+        }
+        #[cfg(not(windows))]
+        {
+            // 配置写 `tool.exe`、磁盘只有 `tool` → 解析到 `tool`
+            assert_eq!(
+                service_program(&config_path, &service("bin/tool.exe")),
+                dir.join("bin/tool")
+            );
+            // 两者都存在时按配置原样
+            assert_eq!(
+                service_program(&config_path, &service("bin/app.exe")),
+                dir.join("bin/app.exe")
+            );
+        }
+        // 裸程序名：包根无同名文件 → 交给 PATH
+        assert_eq!(
+            service_program(&config_path, &service("sh")),
+            PathBuf::from("sh")
+        );
+        // 裸程序名在包根（便携包形态：宿主程序与 console.toml 同目录）
+        #[cfg(not(windows))]
+        fs::write(dir.join("webapp-host"), b"").unwrap();
+        #[cfg(windows)]
+        fs::write(dir.join("webapp-host.exe"), b"").unwrap();
+        #[cfg(not(windows))]
+        assert_eq!(
+            service_program(&config_path, &service("webapp-host.exe")),
+            dir.join("webapp-host"),
+            "Linux：裸名 x.exe 回落包根 x"
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            service_program(&config_path, &service("webapp-host")),
+            dir.join("webapp-host.exe"),
+            "Windows：裸名 x 补 .exe"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1688,7 +2267,7 @@ mod cli_tests {
     fn run(config: &Path, args: &[&str]) -> Result<(), String> {
         let mut argv: Vec<String> = vec!["--config".into(), config.display().to_string()];
         argv.extend(args.iter().map(|value| value.to_string()));
-        run_cli(&argv)
+        run_cli(&argv).map(|_| ()).map_err(|error| error.message)
     }
 
     fn status_by_id(config: &Path) -> BTreeMap<String, ServiceStatus> {

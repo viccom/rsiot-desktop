@@ -1,5 +1,6 @@
 //! 单口同源宿主行为测试：前缀静态 + SPA fallback + 反代路径映射 + 安全边界。
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -320,6 +321,46 @@ async fn static_etag_304_and_head() {
         .await
         .unwrap();
     assert!(body.is_empty(), "HEAD 必须无体");
+}
+
+#[tokio::test]
+async fn absolute_mounts_are_used_as_is_and_relative_follow_config_dir() {
+    // 首启生成的 host.toml 位于 data/，挂载点是绝对路径；包内 console.toml 用相对路径。
+    let fixtures = fixtures();
+    let cfg = |mounts: BTreeMap<String, String>| HostConfig {
+        listen: None,
+        rsiot_base: None,
+        simulator_base: None,
+        mounts,
+    };
+    // 绝对挂载：base_dir 故意指到一个不存在的目录，仍须命中
+    let mut mounts = BTreeMap::new();
+    mounts.insert("admin".into(), fixtures.join("admin").display().to_string());
+    mounts.insert("hmi".into(), fixtures.join("hmi").display().to_string());
+    let state = HostState::new(&cfg(mounts), fixtures.join("elsewhere")).unwrap();
+    let app = build_router(state, vec![]);
+    let (s, _, b) = get(app.clone(), "/").await;
+    assert_eq!(s, StatusCode::OK, "absolute admin mount: {b}");
+    assert!(b.contains("ADMIN"));
+    let (s, _, b) = get(app.clone(), "/hmi/").await;
+    assert_eq!(s, StatusCode::OK, "absolute hmi mount: {b}");
+    assert!(b.contains("HMI"));
+
+    // 相对挂载：按配置文件所在目录（base_dir）解析；未配置的挂载点 404
+    let mut mounts = BTreeMap::new();
+    mounts.insert("admin".into(), fixtures.join("admin").display().to_string());
+    mounts.insert("sim".into(), "sim".into());
+    let state = HostState::new(&cfg(mounts), fixtures.clone()).unwrap();
+    let app = build_router(state, vec![]);
+    let (s, _, b) = get(app.clone(), "/sim/").await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "relative sim mount resolves against base_dir: {b}"
+    );
+    assert!(b.contains("SIM"));
+    let (s, _, _) = get(app, "/hmi/").await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "未配置的挂载点 404");
 }
 
 #[tokio::test]

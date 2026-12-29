@@ -1,9 +1,10 @@
 [workspace]
 resolver = "2"
 # rsiot-desktop：核心编排内核（core）、CLI、单口同源 Web 宿主（webapp-host）。
-# Tauri 壳（src-tauri）独立于本 workspace（依赖 GUI 库，构建机可能缺失），
-# 见 src-tauri/Cargo.toml 单独构建。
+# Tauri 壳（src-tauri）独立于本 workspace（依赖 GUI 库，构建机可能缺失；D1/D13），
+# 单独构建见 src-tauri/Cargo.toml 与 packaging/build-*.sh。
 members = ["core", "webapp-host"]
+exclude = ["src-tauri"]
 
 [workspace.package]
 edition = "2021"

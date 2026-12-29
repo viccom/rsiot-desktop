@@ -11,6 +11,13 @@ CLI `consolectl` -> `rsiotctl`, config env `DESKTOP_CONSOLE_CONFIG` ->
 `RSIOT_DESKTOP_CONFIG`, plus rs-iot specific extensions (service catalog,
 first-run config generation, profiles). Original file headers are kept.
 
+## desktop shell UI (adapted)
+
+`webapp-host/assets/shell/{index.html,app.js,app.css}` is adapted from
+`simulator-v2/apps/desktop-console/src-tauri/dist` (same `MIT OR Apache-2.0`
+license): single-window layout (top bar + iframe + services drawer), first-run
+credentials modal, `web-entry` event-driven iframe switching.
+
 ## frontend dist (copied for desktop customization)
 
 `web/admin` (frontend-v2), `web/hmi` (hmi-studio-v2), `web/sim` (simulator-v2

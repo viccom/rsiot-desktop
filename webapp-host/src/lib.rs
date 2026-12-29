@@ -94,10 +94,16 @@ impl HostState {
         }))
     }
 
+    /// 挂载点解析：绝对路径原样使用（首启生成的 host.toml 即此形态）；相对路径按
+    /// 配置文件所在目录解析（包内 `web/admin` 等）。
     fn dir(&self, key: &str) -> Option<PathBuf> {
-        self.mounts
-            .get(key)
-            .map(|rel| self.base_dir.join(rel.trim_start_matches('/')))
+        let value = self.mounts.get(key)?;
+        let path = PathBuf::from(value);
+        Some(if path.is_absolute() {
+            path
+        } else {
+            self.base_dir.join(value.trim_start_matches('/'))
+        })
     }
 }
 

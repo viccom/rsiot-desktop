@@ -2,22 +2,29 @@
 //!
 //! The shell owns **no** process-management logic: every button calls
 //! [`rsiot_desktop_core`] (the same code the `rsiotctl` binary uses) and
-//! then opens a web entry. All `#[tauri::command]`s are `async fn`; blocking
+//! then switches the web entry. All `#[tauri::command]`s are `async fn`; blocking
 //! work (config reads, process probes, health checks, child reaping) runs
 //! inside `tauri::async_runtime::spawn_blocking`.
+//!
+//! 单窗口（TCA-T7 / D16）：`main` 窗口 = 外壳页（顶栏 + 单 iframe + 服务抽屉）。
+//! `open_web_entry` 校验服务就绪后以 `web-entry` 事件回发，外壳页只改 iframe src
+//! （三套前端同源 → 共享登录 cookie 与 SSE）；不再为新入口叠第二个 WebView 窗口。
+//! 首启凭据（T2）由 `initial_credentials` 读出、外壳页展示，`dismiss_credentials`
+//! 在用户勾选「已改密」后删除 `credentials.json`。
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rsiot_desktop_core::web_origin::same_web_origin;
+use rsiot_desktop_core::first_run;
 use rsiot_desktop_core::{
-    resolve_config_path, start_services, stop_services, system_status, ui_snapshot, CloseBehavior,
-    Progress, ServiceStatus, UiSnapshot, WebEntryView,
+    load_config, resolve_config_path, start_services, stop_services, system_status, ui_snapshot,
+    CloseBehavior, Progress, ServiceStatus, UiSnapshot, WebEntryView,
 };
 use serde::Serialize;
 use tauri::webview::NewWindowResponse;
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 /// Set once the close button has started the shutdown sequence so repeated
 /// clicks cannot enqueue a second stop.
@@ -227,6 +234,13 @@ async fn open_web_entry(app: tauri::AppHandle, id: String) -> Result<(), String>
     .await
     .map_err(|error| error.to_string())??;
 
+    // 单窗口：外壳页（main）用 iframe 承载所有入口，服务就绪后只发事件让它切换 src。
+    app.emit("web-entry", entry.clone())
+        .map_err(|error| error.to_string())?;
+    if app.get_webview_window("main").is_some() {
+        return Ok(());
+    }
+    // 退路：main 窗口不存在（不应发生——壳是唯一窗口）时才另开 WebView 窗口。
     let url: tauri::Url = entry
         .url
         .parse()
@@ -267,6 +281,55 @@ async fn open_web_entry(app: tauri::AppHandle, id: String) -> Result<(), String>
     Ok(())
 }
 
+/// 首启凭据视图（外壳页展示一次；口令只经此命令进内存，不写日志）。
+#[derive(Clone, Serialize)]
+pub struct CredentialsView {
+    pub username: String,
+    pub password: String,
+    pub path: String,
+}
+
+#[tauri::command]
+async fn initial_credentials() -> Result<Option<CredentialsView>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let path = config_path()?;
+        let config = load_config(&path)?;
+        if !config.app.first_run {
+            return Ok(None);
+        }
+        let creds_path = first_run::data_dir(&path, &config)?.join("credentials.json");
+        Ok(first_run::read_credentials(&creds_path)?.map(
+            |(username, password)| CredentialsView {
+                username,
+                password,
+                path: creds_path.display().to_string(),
+            },
+        ))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// 用户勾选「已修改管理员密码」后删除凭据文件（幂等：不存在即成功）。
+#[tauri::command]
+async fn dismiss_credentials() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let path = config_path()?;
+        let config = load_config(&path)?;
+        if !config.app.first_run {
+            return Ok(());
+        }
+        let creds_path = first_run::data_dir(&path, &config)?.join("credentials.json");
+        match std::fs::remove_file(&creds_path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("删除 {} 失败：{error}", creds_path.display())),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 pub fn run() {
     let behavior = resolve_config_path(None, false)
         .ok()
@@ -298,7 +361,9 @@ pub fn run() {
             task_state_cmd,
             start,
             stop,
-            open_web_entry
+            open_web_entry,
+            initial_credentials,
+            dismiss_credentials
         ])
         .build(tauri::generate_context!())
         .expect("failed to build desktop console")
