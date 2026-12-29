@@ -58,6 +58,8 @@ pub struct FirstRunOutcome {
     pub host_toml: PathBuf,
     pub credentials: PathBuf,
     pub created: Created,
+    /// 已存在的 `host.toml` 因 profile 的 `rsiot_base` 变化被重写（D6）。
+    pub host_toml_rewritten: bool,
 }
 
 /// 平台默认的用户数据目录（不拼 `rsiot-desktop` 子目录）。
@@ -123,7 +125,12 @@ pub fn ensure_in(
     let host_toml = data_dir.join("host.toml");
     let credentials = data_dir.join("credentials.json");
 
+    // 活动 profile 决定宿主反代的核心基址（D6）；profile 切换后 host.toml 需随之重写。
+    let profile = crate::active_profile(config_path, config)?;
+    let expected_base = crate::effective_rsiot_base(config, profile.as_deref());
+
     let mut created = Created::default();
+    let mut host_toml_rewritten = false;
     if !rsiot_toml.is_file() {
         let (api_port, lux_port) = core_ports(config);
         let text = render_rsiot_toml(&random_jwt_secret(), api_port, lux_port, &data_dir);
@@ -131,9 +138,14 @@ pub fn ensure_in(
         created.rsiot_toml = true;
     }
     if !host_toml.is_file() {
-        let text = render_host_toml(config_path, config)?;
+        let text = render_host_toml_with(config_path, config, &expected_base);
         write_new(&host_toml, text.as_bytes())?;
         created.host_toml = true;
+    } else if host_toml_base(&host_toml).as_deref() != Some(expected_base.as_str()) {
+        // host.toml 是本工具生成的运行配置（非用户手改面），profile 变化时整体重写。
+        let text = render_host_toml_with(config_path, config, &expected_base);
+        write_replacing(&host_toml, text.as_bytes())?;
+        host_toml_rewritten = true;
     }
     if !credentials.is_file() {
         let text = render_credentials(&random_admin_password(), now_secs());
@@ -146,6 +158,7 @@ pub fn ensure_in(
         host_toml,
         credentials,
         created,
+        host_toml_rewritten,
     })
 }
 
@@ -225,22 +238,34 @@ pub fn render_rsiot_toml(
 }
 
 /// 渲染宿主 `host.toml`：`[host]` 原样 + 挂载点解析为绝对路径（相对 console.toml）。
+/// 渲染宿主 `host.toml`：核心基址取活动 profile 的生效值（D6）。
 pub fn render_host_toml(config_path: &Path, config: &LauncherConfig) -> Result<String, String> {
+    let profile = crate::active_profile(config_path, config)?;
+    let rsiot_base = crate::effective_rsiot_base(config, profile.as_deref());
+    Ok(render_host_toml_with(config_path, config, &rsiot_base))
+}
+
+/// 渲染 `host.toml`（给定核心基址）：`[host]` 原样 + `rsiot_base` + 挂载点绝对化。
+pub fn render_host_toml_with(
+    config_path: &Path,
+    config: &LauncherConfig,
+    rsiot_base: &str,
+) -> String {
     let base = config_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
-    let mut out = String::from("# 由 rsiot-desktop 首启生成（挂载点已解析为绝对路径）\n[host]\n");
+    let mut out = String::from(
+        "# 由 rsiot-desktop 首启生成（挂载点已解析为绝对路径；rsiot_base 随 profile）\n[host]\n",
+    );
     if let Some(listen) = &config.host.listen {
         out.push_str(&format!("listen = \"{}\"\n", toml_basic_string(listen)));
     }
-    if let Some(base_url) = &config.host.rsiot_base {
-        out.push_str(&format!(
-            "rsiot_base = \"{}\"\n",
-            toml_basic_string(base_url)
-        ));
-    }
+    out.push_str(&format!(
+        "rsiot_base = \"{}\"\n",
+        toml_basic_string(rsiot_base)
+    ));
     if let Some(base_url) = &config.host.simulator_base {
         out.push_str(&format!(
             "simulator_base = \"{}\"\n",
@@ -263,7 +288,36 @@ pub fn render_host_toml(config_path: &Path, config: &LauncherConfig) -> Result<S
             ));
         }
     }
-    Ok(out)
+    out
+}
+
+/// 读取已生成 `host.toml` 的 `host.rsiot_base`（缺失/解析失败 → None）。
+pub fn host_toml_base(path: &Path) -> Option<String> {
+    let text = fs::read_to_string(path).ok()?;
+    let value: toml::Value = toml::from_str(&text).ok()?;
+    value
+        .get("host")?
+        .get("rsiot_base")?
+        .as_str()
+        .map(str::to_string)
+}
+
+/// 核心基址是否指向本机回环（只有回环核心才做首启口令轮换）。
+pub fn is_loopback_base(base: &str) -> bool {
+    parse_http_base(base)
+        .is_ok_and(|(host, _)| host == "localhost" || host == "::1" || host.starts_with("127."))
+}
+
+/// 覆盖写（临时文件 + 替换），用于按 profile 重写已存在的生成文件。
+fn write_replacing(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let temp = path.with_extension("tmp");
+    fs::write(&temp, bytes).map_err(|error| format!("写入 {} 失败：{error}", temp.display()))?;
+    // Windows 的 rename 不覆盖已存在目标：先删再换（生成文件，可重建）。
+    let _ = fs::remove_file(path);
+    fs::rename(&temp, path).map_err(|error| {
+        let _ = fs::remove_file(&temp);
+        format!("替换 {} 失败：{error}", path.display())
+    })
 }
 
 /// 渲染 `credentials.json`（用户名/口令/生成时间/是否已落到核心）。

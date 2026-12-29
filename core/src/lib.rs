@@ -32,7 +32,12 @@ pub enum CloseBehavior {
     Stop,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct AppConfig {
     #[serde(default)]
     pub title: Option<String>,
@@ -57,11 +62,17 @@ pub struct AppConfig {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ServiceConfig {
     #[serde(default)]
     pub id: String,
+    /// 引用的服务目录模板（D9）：`[catalog.<name>]`；实例的非空字段覆盖模板。
+    #[serde(default)]
+    pub template: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
+    /// 可省略：由 `template` 继承；合并后仍为空 → 校验失败。
+    #[serde(default)]
     pub program: String,
     #[serde(default)]
     pub args: Vec<String>,
@@ -84,7 +95,40 @@ pub struct ServiceConfig {
     pub required: Option<bool>,
 }
 
+/// 服务目录模板（D9）：随包内置的 program/args/health/timeout/required 默认值，
+/// 供 `[[services]].template` 引用；`enabled = false` 时不可被引用（部署期裁剪模板）。
+/// 字段语义与 [`ServiceConfig`] 一致（无 id/template）。
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogEntry {
+    #[serde(default)]
+    pub name: Option<String>,
+    pub program: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    #[serde(default)]
+    pub health: Option<String>,
+    #[serde(default)]
+    pub log: Option<String>,
+    #[serde(default)]
+    pub start_timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub stop_timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub required: Option<bool>,
+    /// 模板开关（默认 true）；false = 禁用，引用它的实例会在加载时报错。
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct WebEntryConfig {
     pub id: String,
     pub title: String,
@@ -97,6 +141,7 @@ pub struct WebEntryConfig {
 
 /// 单口同源宿主（webapp-host）挂载点：`前缀 -> 目录`。
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct HostConfig {
     #[serde(default)]
     pub listen: Option<String>,
@@ -109,17 +154,26 @@ pub struct HostConfig {
     pub mounts: BTreeMap<String, String>,
 }
 
-/// profile：本地/远程核心切换。
+/// profile：本地/远程核心切换（D6）。
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct ProfileConfig {
+    /// 该 profile 下宿主反代的核心基址（覆盖 `[host].rsiot_base`，写入 host.toml）。
     #[serde(default)]
     pub rsiot_base: Option<String>,
+    /// 该 profile 下跳过的服务 id（如 remote 跳过本地核心 `rsiot`）。
+    #[serde(default)]
+    pub skip: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct LauncherConfig {
     #[serde(default)]
     pub app: AppConfig,
+    /// 服务目录模板（D9）：`[catalog.<name>]`。
+    #[serde(default)]
+    pub catalog: BTreeMap<String, CatalogEntry>,
     #[serde(default)]
     pub services: Vec<ServiceConfig>,
     #[serde(default)]
@@ -136,11 +190,15 @@ pub struct LauncherConfig {
 pub struct ServiceView {
     pub id: String,
     pub name: String,
+    /// 引用的 catalog 模板（D9），无则 None。
+    pub template: Option<String>,
     pub program: String,
     pub args: Vec<String>,
     pub depends_on: Vec<String>,
     pub health: Option<String>,
     pub log: String,
+    /// 当前 profile 下被跳过（D6）。
+    pub skipped: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -159,6 +217,14 @@ pub struct UiSnapshot {
     pub auto_start: bool,
     pub auto_open: bool,
     pub close_behavior: CloseBehavior,
+    /// 活动 profile 名（无 profile 段时为空串）。
+    pub profile: String,
+    /// 可切换的 profile 名（排序）。
+    pub profiles: Vec<String>,
+    /// 活动核心是否为远端（非回环 `rsiot_base`）。
+    pub profile_remote: bool,
+    /// 活动核心基址（profile 覆盖 `[host].rsiot_base` 后的生效值）。
+    pub rsiot_base: String,
     pub services: Vec<ServiceView>,
     pub web_entries: Vec<WebEntryView>,
 }
@@ -180,6 +246,8 @@ pub struct ServiceStatus {
     pub pid: Option<u32>,
     pub log: String,
     pub log_tail: Vec<String>,
+    /// 当前 profile 下被跳过（D6）：不启动、视为未运行。
+    pub skipped: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -212,10 +280,291 @@ fn now_secs() -> u64 {
 pub fn load_config(path: &Path) -> Result<LauncherConfig, String> {
     let text = fs::read_to_string(path)
         .map_err(|error| format!("读取配置 {} 失败：{error}", path.display()))?;
-    let config: LauncherConfig = toml::from_str(&text)
+    let mut config: LauncherConfig = toml::from_str(&text)
         .map_err(|error| format!("解析配置 {} 失败：{error}", path.display()))?;
+    resolve_catalog(&mut config)?;
     validate_config(&config)?;
     Ok(config)
+}
+
+/// 把 `[[services]].template` 引用的 catalog 模板合并进实例（D9）。
+///
+/// 合并规则：实例的**非空**字段（非空字符串/非空 Vec/Some）覆盖模板，其余继承；
+/// 引用不存在或 `enabled = false` 的模板一律在加载期报错（fail-fast）。
+fn resolve_catalog(config: &mut LauncherConfig) -> Result<(), String> {
+    let mut names: Vec<&String> = config.catalog.keys().collect();
+    names.sort();
+    for name in &names {
+        validate_id("catalog", name)?;
+        let entry = &config.catalog[*name];
+        if entry.program.trim().is_empty() {
+            return Err(format!("catalog 模板 {name} 的 program 不能为空"));
+        }
+        if let Some(health) = &entry.health {
+            validate_health_spec(health)
+                .map_err(|error| format!("catalog 模板 {name} 的 health：{error}"))?;
+        }
+        if entry.start_timeout_ms == Some(0) || entry.stop_timeout_ms == Some(0) {
+            return Err(format!("catalog 模板 {name} 的 timeout 必须大于 0"));
+        }
+    }
+    let available = if names.is_empty() {
+        "<无>".to_string()
+    } else {
+        names
+            .iter()
+            .map(|n| n.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    for service in &mut config.services {
+        let Some(template) = service.template.clone() else {
+            continue;
+        };
+        let Some(entry) = config.catalog.get(&template) else {
+            return Err(format!(
+                "服务 {} 引用了不存在的 catalog 模板 {template:?}（可用：{available}）",
+                service.id
+            ));
+        };
+        if !entry.enabled {
+            return Err(format!(
+                "服务 {} 引用了已禁用的 catalog 模板 {template:?}（enabled = false）",
+                service.id
+            ));
+        }
+        apply_template(service, entry);
+    }
+    Ok(())
+}
+
+/// 实例非空字段覆盖模板（空值视为“未设置、继承模板”）。
+fn apply_template(service: &mut ServiceConfig, entry: &CatalogEntry) {
+    if service.name.is_none() {
+        service.name = entry.name.clone();
+    }
+    if service.program.trim().is_empty() {
+        service.program = entry.program.clone();
+    }
+    if service.args.is_empty() {
+        service.args = entry.args.clone();
+    }
+    if service.cwd.is_none() {
+        service.cwd = entry.cwd.clone();
+    }
+    if service.env.is_empty() {
+        service.env = entry.env.clone();
+    }
+    if service.depends_on.is_empty() {
+        service.depends_on = entry.depends_on.clone();
+    }
+    if service.health.is_none() {
+        service.health = entry.health.clone();
+    }
+    if service.log.is_none() {
+        service.log = entry.log.clone();
+    }
+    if service.start_timeout_ms.is_none() {
+        service.start_timeout_ms = entry.start_timeout_ms;
+    }
+    if service.stop_timeout_ms.is_none() {
+        service.stop_timeout_ms = entry.stop_timeout_ms;
+    }
+    if service.required.is_none() {
+        service.required = entry.required;
+    }
+}
+
+/// `catalog` 命令/诊断用视图：模板名、是否启用、程序、引用它的实例。
+#[derive(Debug, Clone, Serialize)]
+pub struct CatalogView {
+    pub name: String,
+    pub enabled: bool,
+    pub program: String,
+    pub used_by: Vec<String>,
+}
+
+/// 覆盖活动 profile 的环境变量（最高优先级）。
+pub const PROFILE_ENV: &str = "RSIOT_DESKTOP_PROFILE";
+/// 未显式配置时的缺省 profile 名（存在才生效）。
+pub const DEFAULT_PROFILE: &str = "local";
+
+/// 活动 profile 的持久化文件：`<state_dir>/profile`（内容为 profile 名）。
+pub fn profile_state_path(config_path: &Path, config: &LauncherConfig) -> PathBuf {
+    state_dir(config_path, config).join("profile")
+}
+
+/// 解析活动 profile：env > 状态文件 > `[app].default_profile` > `local`（存在时）。
+/// 显式指定的名字必须是已声明的 profile，否则报错并列出可用项。
+pub fn active_profile_with(
+    config: &LauncherConfig,
+    env: Option<&str>,
+    state: Option<&str>,
+) -> Result<Option<String>, String> {
+    let resolve = |name: &str| -> Result<String, String> {
+        if config.profile.contains_key(name) {
+            Ok(name.to_string())
+        } else {
+            let mut available: Vec<&str> = config.profile.keys().map(String::as_str).collect();
+            available.sort_unstable();
+            Err(format!(
+                "未知 profile {name:?}（可用：{}）",
+                if available.is_empty() {
+                    "<无>".to_string()
+                } else {
+                    available.join(", ")
+                }
+            ))
+        }
+    };
+    if let Some(name) = env.map(str::trim).filter(|name| !name.is_empty()) {
+        return Ok(Some(resolve(name)?));
+    }
+    if let Some(name) = state.map(str::trim).filter(|name| !name.is_empty()) {
+        return Ok(Some(resolve(name)?));
+    }
+    if let Some(name) = config
+        .app
+        .default_profile
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        return Ok(Some(resolve(name)?));
+    }
+    Ok(config
+        .profile
+        .contains_key(DEFAULT_PROFILE)
+        .then(|| DEFAULT_PROFILE.to_string()))
+}
+
+/// 按当前进程环境与状态文件解析活动 profile。
+pub fn active_profile(
+    config_path: &Path,
+    config: &LauncherConfig,
+) -> Result<Option<String>, String> {
+    let state = fs::read_to_string(profile_state_path(config_path, config)).ok();
+    active_profile_with(
+        config,
+        std::env::var(PROFILE_ENV).ok().as_deref(),
+        state.as_deref(),
+    )
+}
+
+fn profile_config<'a>(
+    config: &'a LauncherConfig,
+    profile: Option<&str>,
+) -> Option<&'a ProfileConfig> {
+    profile.and_then(|name| config.profile.get(name))
+}
+
+/// 活动 profile 下跳过的服务 id 集合。
+pub fn skipped_services(config: &LauncherConfig, profile: Option<&str>) -> BTreeSet<String> {
+    profile_config(config, profile)
+        .map(|profile| profile.skip.iter().cloned().collect())
+        .unwrap_or_default()
+}
+
+/// 生效的核心基址：profile 覆盖 > `[host].rsiot_base` > 内置默认。
+pub fn effective_rsiot_base(config: &LauncherConfig, profile: Option<&str>) -> String {
+    profile_config(config, profile)
+        .and_then(|profile| profile.rsiot_base.clone())
+        .or_else(|| config.host.rsiot_base.clone())
+        .unwrap_or_else(|| "http://127.0.0.1:21000".to_string())
+}
+
+/// `profile <name>` 切换报告。
+#[derive(Debug, Clone, Serialize)]
+pub struct ProfileSwitchReport {
+    pub profile: String,
+    pub skipped: Vec<String>,
+    /// `host.toml` 的 `rsiot_base` 是否因 profile 变化被重写。
+    pub host_rewritten: bool,
+    /// 被重启的宿主实例（消费 `host.toml` 的服务）。
+    pub restarted: Vec<String>,
+}
+
+/// 切换 profile（D6）：写状态文件 → 停掉新 profile 跳过且在跑的服务 → 停掉宿主 →
+/// 按 profile 重写 `host.toml` → 若切换前有服务在跑则拉起新 profile 的核心链（宿主重启）。
+pub fn switch_profile(config_path: &Path, name: &str) -> Result<ProfileSwitchReport, String> {
+    let config = load_config(config_path)?;
+    let Some(name) = active_profile_with(&config, Some(name), None)? else {
+        return Err("profile 名称为空".into());
+    };
+    let before = system_status(config_path)?;
+    let any_alive_before = before.iter().any(|item| item.alive);
+    let skipped = skipped_services(&config, Some(&name));
+
+    let state = profile_state_path(config_path, &config);
+    if let Some(parent) = state.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("创建状态目录 {} 失败：{error}", parent.display()))?;
+    }
+    fs::write(&state, format!("{name}\n"))
+        .map_err(|error| format!("写入 {} 失败：{error}", state.display()))?;
+
+    // 新 profile 跳过、但此刻仍在运行的服务（如切 remote 时的本地核心）必须停掉
+    let running_skipped: Vec<String> = before
+        .iter()
+        .filter(|item| item.alive && skipped.contains(&item.id))
+        .map(|item| item.id.clone())
+        .collect();
+    if !running_skipped.is_empty() {
+        stop_services(config_path, Some(&running_skipped), &mut |_| {})?;
+    }
+    // 宿主（消费 host.toml）需重启才能加载新的 rsiot_base
+    let host_consumers: Vec<String> = config
+        .services
+        .iter()
+        .filter(|service| service.args.iter().any(|arg| arg.contains("host.toml")))
+        .map(|service| service.id.clone())
+        .collect();
+    let running_hosts: Vec<String> = before
+        .iter()
+        .filter(|item| item.alive && host_consumers.contains(&item.id))
+        .map(|item| item.id.clone())
+        .collect();
+    if !running_hosts.is_empty() {
+        stop_services(config_path, Some(&running_hosts), &mut |_| {})?;
+    }
+    // 按新 profile 重写 host.toml（rsiot_base 变化时才写）
+    let host_rewritten = if config.app.first_run {
+        first_run::ensure(config_path, &config)?.host_toml_rewritten
+    } else {
+        false
+    };
+    // 切换前有服务在跑 → 拉起新 profile 的核心链（已运行的报“已在运行”，宿主重启）
+    let restarted = if any_alive_before {
+        start_services(config_path, None, &mut |_| {})?;
+        running_hosts
+    } else {
+        Vec::new()
+    };
+    Ok(ProfileSwitchReport {
+        profile: name,
+        skipped: skipped.into_iter().collect(),
+        host_rewritten,
+        restarted,
+    })
+}
+
+/// 列出 catalog 模板（按名称排序）及引用实例。
+pub fn catalog_list(config: &LauncherConfig) -> Vec<CatalogView> {
+    config
+        .catalog
+        .iter()
+        .map(|(name, entry)| CatalogView {
+            name: name.clone(),
+            enabled: entry.enabled,
+            program: entry.program.clone(),
+            used_by: config
+                .services
+                .iter()
+                .filter(|service| service.template.as_deref() == Some(name.as_str()))
+                .map(|service| service.id.clone())
+                .collect(),
+        })
+        .collect()
 }
 
 /// ids become log file names and (for web entries) window labels, so they must
@@ -265,6 +614,39 @@ pub fn validate_config(config: &LauncherConfig) -> Result<(), String> {
         }
     }
     let _ = topo_order(config)?;
+
+    for (name, profile) in &config.profile {
+        validate_id("profile", name)?;
+        if let Some(base) = profile
+            .rsiot_base
+            .as_deref()
+            .filter(|b| !b.trim().is_empty())
+        {
+            validate_http_url(base)
+                .map_err(|error| format!("profile {name} 的 rsiot_base：{error}"))?;
+        }
+        for id in &profile.skip {
+            if !ids.contains(id) {
+                return Err(format!("profile {name} 跳过不存在的服务 {id}"));
+            }
+        }
+    }
+    if let Some(default) = config
+        .app
+        .default_profile
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        if !config.profile.contains_key(default) {
+            let mut available: Vec<&str> = config.profile.keys().map(String::as_str).collect();
+            available.sort();
+            return Err(format!(
+                "default_profile {default:?} 不存在（可用：{}）",
+                available.join(", ")
+            ));
+        }
+    }
 
     let mut web_ids = BTreeSet::new();
     let mut defaults = 0;
@@ -318,6 +700,20 @@ fn validate_health_spec(spec: &str) -> Result<(), String> {
     let addr = spec.strip_prefix("tcp://").unwrap_or(spec);
     if !addr.contains(':') {
         return Err("TCP 地址必须包含端口，例如 tcp://127.0.0.1:18080".to_string());
+    }
+    Ok(())
+}
+
+/// 仅接受绝对的 http(s) URL（profile 的 rsiot_base 必须能被宿主直接反代）。
+fn validate_http_url(raw: &str) -> Result<(), String> {
+    let trimmed = raw.trim();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return Err(format!("必须是 http:// 或 https:// 开头，得到 {raw:?}"));
+    }
+    let (_, rest) = trimmed.split_once("://").expect("scheme checked");
+    let host = rest.split(['/', '?']).next().unwrap_or("");
+    if host.is_empty() {
+        return Err(format!("缺少主机名：{raw:?}"));
     }
     Ok(())
 }
@@ -1149,24 +1545,42 @@ pub fn start_services(
 ) -> Result<(), String> {
     let config = load_config(config_path)?;
     let _lock = OrchestratorLock::acquire(config_path, &config)?;
+    let profile = active_profile(config_path, &config)?;
+    let skipped = skipped_services(&config, profile.as_deref());
+    let profile_label = profile.clone().unwrap_or_else(|| "<default>".to_string());
     // 未点名 id 时只起核心链（required != false）；可选程序须显式 `start <id>`（D14）。
-    let selected = match requested {
-        None => required_ids(&config),
-        Some(ids) => selected_ids(&config, Some(ids), true)?,
+    // 当前 profile 的 skip 服务一律不启动；显式点名 → 明确报错（D6）。
+    let selected: BTreeSet<String> = match requested {
+        None => required_ids(&config)
+            .difference(&skipped)
+            .cloned()
+            .collect(),
+        Some(ids) => {
+            for id in ids {
+                if skipped.contains(id) {
+                    return Err(format!(
+                        "服务 {id} 在当前 profile {profile_label} 下已跳过（skip）"
+                    ));
+                }
+            }
+            selected_ids(&config, Some(ids), true)?
+                .difference(&skipped)
+                .cloned()
+                .collect()
+        }
     };
     // 首启生成（T2）：核心/宿主配置与凭据幂等落盘，并把 `{data_dir}` 展开进服务参数。
     let data_dir = if config.app.first_run {
         let outcome = first_run::ensure(config_path, &config)?;
-        emit(
-            progress,
-            "init",
-            if outcome.created.any() {
-                format!("首启配置已生成：{}", outcome.data_dir.display())
-            } else {
-                format!("首启配置就绪：{}", outcome.data_dir.display())
-            },
-            false,
-        );
+        let mut message = if outcome.created.any() {
+            format!("首启配置已生成：{}", outcome.data_dir.display())
+        } else {
+            format!("首启配置就绪：{}", outcome.data_dir.display())
+        };
+        if outcome.host_toml_rewritten {
+            message.push_str(&format!("（host.toml 已按 profile {profile_label} 重写）"));
+        }
+        emit(progress, "init", message, false);
         Some(outcome.data_dir)
     } else {
         None
@@ -1236,22 +1650,28 @@ pub fn start_services(
     // 首启随机 admin 口令落到核心（T2）：核心首启只认 admin/admin，这里在核心 ready 后
     // 用默认口令换成本地生成的随机口令。幂等、非致命：失败只告警（doctor 可见，可重试）。
     if let Some(data_dir) = &data_dir {
-        let base = config
-            .host
-            .rsiot_base
-            .clone()
-            .unwrap_or_else(|| "http://127.0.0.1:21000".to_string());
-        match first_run::ensure_admin_rotated(data_dir, &base) {
-            Ok(None) => {}
-            Ok(Some(outcome)) => emit(progress, "init", outcome.describe(), false),
-            Err(error) => emit(
+        let base = effective_rsiot_base(&config, profile.as_deref());
+        if !first_run::is_loopback_base(&base) {
+            // 远端核心的凭据不属于本机首启；只对回环核心做口令轮换。
+            emit(
                 progress,
                 "init",
-                format!(
-                    "管理员口令轮换未完成（非致命）：{error}；核心就绪后可运行 rsiotctl secure-admin 重试"
-                ),
+                format!("当前 profile {profile_label} 指向远端核心 {base}：跳过首启口令轮换"),
                 false,
-            ),
+            );
+        } else {
+            match first_run::ensure_admin_rotated(data_dir, &base) {
+                Ok(None) => {}
+                Ok(Some(outcome)) => emit(progress, "init", outcome.describe(), false),
+                Err(error) => emit(
+                    progress,
+                    "init",
+                    format!(
+                        "管理员口令轮换未完成（非致命）：{error}；核心就绪后可运行 rsiotctl secure-admin 重试"
+                    ),
+                    false,
+                ),
+            }
         }
     }
     Ok(())
@@ -1375,16 +1795,21 @@ pub fn stop_services(
 pub fn ui_snapshot(config_path: &Path) -> Result<UiSnapshot, String> {
     let config = load_config(config_path)?;
     let base = config_dir(config_path);
+    let profile = active_profile(config_path, &config)?;
+    let skipped = skipped_services(&config, profile.as_deref());
+    let rsiot_base = effective_rsiot_base(&config, profile.as_deref());
     let services = config
         .services
         .iter()
         .map(|service| ServiceView {
             id: service.id.clone(),
             name: service_name(service),
+            template: service.template.clone(),
             program: service.program.clone(),
             args: service.args.clone(),
             depends_on: service.depends_on.clone(),
             health: service.health.clone(),
+            skipped: skipped.contains(&service.id),
             log: service_log_path(config_path, &config, service)
                 .strip_prefix(&base)
                 .map(|path| path.display().to_string())
@@ -1417,6 +1842,10 @@ pub fn ui_snapshot(config_path: &Path) -> Result<UiSnapshot, String> {
         auto_start: config.app.auto_start,
         auto_open: config.app.auto_open,
         close_behavior: config.app.close_behavior,
+        profile: profile.clone().unwrap_or_default(),
+        profiles: config.profile.keys().cloned().collect(),
+        profile_remote: !first_run::is_loopback_base(&rsiot_base),
+        rsiot_base,
         services,
         web_entries,
     })
@@ -1424,6 +1853,8 @@ pub fn ui_snapshot(config_path: &Path) -> Result<UiSnapshot, String> {
 
 pub fn system_status(config_path: &Path) -> Result<Vec<ServiceStatus>, String> {
     let config = load_config(config_path)?;
+    let profile = active_profile(config_path, &config)?;
+    let skipped = skipped_services(&config, profile.as_deref());
     let state_path = state_path(config_path, &config);
     let mut state = load_state(&state_path);
     // `status` is the natural place for an operator to notice a crash. Remove
@@ -1434,13 +1865,17 @@ pub fn system_status(config_path: &Path) -> Result<Vec<ServiceStatus>, String> {
     }
     let mut out = Vec::with_capacity(config.services.len());
     for service in &config.services {
+        // 当前 profile 跳过的服务：不启动、视为未运行（即使健康端口可达也不认）。
+        let is_skipped = skipped.contains(&service.id);
         let entry = state.services.get(&service.id);
-        let managed = entry.is_some_and(process_alive);
+        let managed = !is_skipped && entry.is_some_and(process_alive);
         let health = service
             .health
             .as_deref()
             .filter(|spec| !spec.trim().is_empty());
-        let (alive, healthy, pid) = if managed {
+        let (alive, healthy, pid) = if is_skipped {
+            (false, false, None)
+        } else if managed {
             (
                 true,
                 health.map(check_health).unwrap_or(true),
@@ -1468,6 +1903,7 @@ pub fn system_status(config_path: &Path) -> Result<Vec<ServiceStatus>, String> {
             pid,
             log: log.display().to_string(),
             log_tail: log_tail(&log, 12),
+            skipped: is_skipped,
         });
     }
     Ok(out)
@@ -1478,14 +1914,16 @@ pub const EXIT_OK: i32 = 0;
 pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_RUNTIME: i32 = 3;
 
-const HELP: &str = "用法: rsiotctl [--config console.toml] <status [--json] | start [id...] | stop [id...] | init [--show-password] | secure-admin | doctor [--json] | snapshot>
+const HELP: &str = "用法: rsiotctl [--config console.toml] <status [--json] | start [id...] | stop [id...] | init [--show-password] | secure-admin | profile [name] | catalog [--json] | doctor [--json] | snapshot>
 
   status   服务状态（默认命令）
   start    启动服务；不点名只起核心链，可选程序须 start <id>
   stop     停止服务；不点名停止全部
   init     首启生成 rsiot.toml / host.toml / credentials.json（幂等）
   secure-admin  把 credentials.json 的随机口令应用到核心（start 后自动执行；失败可重试）
-  doctor   自检：配置 / 数据目录 / 程序 / 端口 / 可写性（发现问题退出码 3）
+  profile [name]  查看/切换 profile（local|remote…）：重写 host.toml 并重启宿主，远端跳过本地核心
+  catalog [--json]  列出 [catalog] 服务模板、是否启用与引用实例
+  doctor   自检：配置 / profile / 数据目录 / 程序 / 端口 / 可写性（发现问题退出码 3）
   snapshot UI 快照（JSON）
 
 退出码：0 成功；2 用法或配置错误；3 运行失败或 doctor 发现问题。";
@@ -1589,6 +2027,28 @@ pub fn doctor(config_path: &Path) -> Result<DoctorReport, String> {
         config_path.display(),
         format!("{} 个服务", config.services.len()),
     );
+    match active_profile(config_path, &config) {
+        Ok(profile) => {
+            let skipped = skipped_services(&config, profile.as_deref());
+            let base = effective_rsiot_base(&config, profile.as_deref());
+            let mut detail = base.clone();
+            if !first_run::is_loopback_base(&base) {
+                detail.push_str("（远端核心）");
+            }
+            if !skipped.is_empty() {
+                let mut names: Vec<String> = skipped.into_iter().collect();
+                names.sort();
+                detail.push_str(&format!("；skip: {}", names.join(",")));
+            }
+            report.push(
+                "profile",
+                "ok",
+                profile.unwrap_or_else(|| "<default>".to_string()),
+                detail,
+            );
+        }
+        Err(error) => report.push("profile", "fail", "-", error),
+    }
 
     let portable = config_path
         .parent()
@@ -1894,6 +2354,93 @@ pub fn run_cli(args: &[String]) -> Result<i32, CliError> {
             init(&config_path, &config, json, show_password).map_err(CliError::runtime)?;
             Ok(EXIT_OK)
         }
+        "profile" => {
+            match ids.first() {
+                None => {
+                    let profile = active_profile(&config_path, &config).map_err(CliError::runtime)?;
+                    let skipped = skipped_services(&config, profile.as_deref());
+                    let base = effective_rsiot_base(&config, profile.as_deref());
+                    println!("活动 profile：{}", profile.as_deref().unwrap_or("<default>"));
+                    println!(
+                        "  rsiot_base：{base}{}",
+                        if first_run::is_loopback_base(&base) {
+                            ""
+                        } else {
+                            "（远端核心）"
+                        }
+                    );
+                    let mut names: Vec<String> = skipped.into_iter().collect();
+                    names.sort();
+                    println!("  跳过服务：{}", if names.is_empty() { "-".to_string() } else { names.join(", ") });
+                    let mut available: Vec<&str> = config.profile.keys().map(String::as_str).collect();
+                    available.sort_unstable();
+                    println!("  可切换：{}", if available.is_empty() { "-".to_string() } else { available.join(", ") });
+                }
+                Some(name) => {
+                    if !config.profile.contains_key(name) {
+                        let mut available: Vec<&str> = config.profile.keys().map(String::as_str).collect();
+                        available.sort_unstable();
+                        return Err(CliError::usage(format!(
+                            "未知 profile {name:?}（可用：{}）",
+                            available.join(", ")
+                        )));
+                    }
+                    let report = switch_profile(&config_path, name).map_err(CliError::runtime)?;
+                    println!("已切换到 profile：{}", report.profile);
+                    println!(
+                        "  跳过服务：{}",
+                        if report.skipped.is_empty() {
+                            "-".to_string()
+                        } else {
+                            report.skipped.join(", ")
+                        }
+                    );
+                    println!(
+                        "  host.toml：{}",
+                        if report.host_rewritten {
+                            "已按 profile 重写 rsiot_base"
+                        } else {
+                            "无需改写"
+                        }
+                    );
+                    println!(
+                        "  重启宿主：{}",
+                        if report.restarted.is_empty() {
+                            "-（切换前无服务在运行）".to_string()
+                        } else {
+                            report.restarted.join(", ")
+                        }
+                    );
+                }
+            }
+            Ok(EXIT_OK)
+        }
+        "catalog" => {
+            let list = catalog_list(&config);
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&list)
+                        .map_err(|error| CliError::runtime(error.to_string()))?
+                );
+            } else {
+                println!("{:<16} {:<8} {:<28} used_by", "template", "enabled", "program");
+                for item in &list {
+                    println!(
+                        "{:<16} {:<8} {:<28} {}",
+                        item.name,
+                        if item.enabled { "yes" } else { "no" },
+                        item.program,
+                        if item.used_by.is_empty() {
+                            "-".to_string()
+                        } else {
+                            item.used_by.join(",")
+                        }
+                    );
+                }
+            }
+            Ok(EXIT_OK)
+        }
         "secure-admin" => {
             if !config.app.first_run {
                 return Err(CliError::usage(
@@ -1954,7 +2501,7 @@ pub fn run_cli(args: &[String]) -> Result<i32, CliError> {
             Ok(EXIT_OK)
         }
         other => Err(CliError::usage(format!(
-            "未知命令 {other}（可用：status/start/stop/init/secure-admin/doctor/snapshot）"
+            "未知命令 {other}（可用：status/start/stop/init/secure-admin/profile/catalog/doctor/snapshot）"
         ))),
     }
 }

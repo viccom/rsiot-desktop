@@ -16,30 +16,22 @@ default_profile = "local"
 # 服务 args 里的 {data_dir} 由内核在启动前替换为实际数据目录。
 first_run = true
 
-# 核心链（常在）：rs-iot 核心 → webapp-host（单口同源托管三套前端）
-[[services]]
-id = "rsiot"
-name = "rs-iot 核心"
+# --- 服务目录（D9）：随包内置模板，实例只写 id/name 与覆盖项 ---
+[catalog.rsiot]
 program = "bin/rs-iot"
 args = ["run", "--config", "{data_dir}/rs-iot.toml"]
 health = "tcp://127.0.0.1:21000"
 start_timeout_ms = 30_000
 stop_timeout_ms = 8_000
 
-[[services]]
-id = "host"
-name = "Web 宿主（管理台 + HMI + 仿真台）"
+[catalog.host]
 program = "webapp-host.exe"
 args = ["--config", "{data_dir}/host.toml"]
-depends_on = ["rsiot"]
 health = "http://127.0.0.1:21010/"
 start_timeout_ms = 20_000
 stop_timeout_ms = 5_000
 
-# 可选程序：协议仿真器（默认不启，按需 start simulator 即拉起其 Web 台）
-[[services]]
-id = "simulator"
-name = "协议仿真器"
+[catalog.simulator]
 program = "bin/simulator"
 args = ["run", "plant.demo.yaml"]
 health = "http://127.0.0.1:21030/"
@@ -47,10 +39,28 @@ required = false
 start_timeout_ms = 30_000
 stop_timeout_ms = 5_000
 
+# 核心链（常在）：rs-iot 核心 → webapp-host（单口同源托管三套前端）
+[[services]]
+id = "rsiot"
+name = "rs-iot 核心"
+template = "rsiot"
+
+[[services]]
+id = "host"
+name = "Web 宿主（管理台 + HMI + 仿真台）"
+template = "host"
+depends_on = ["rsiot"]
+
+# 可选程序：协议仿真器（默认不启，按需 start simulator 即拉起其 Web 台）
+[[services]]
+id = "simulator"
+name = "协议仿真器"
+template = "simulator"
+
 # --- 单口同源宿主挂载点（webapp-host 读取；本文件可为单一事实源）---
 [host]
 listen = "127.0.0.1:21010"
-rsiot_base = "http://127.0.0.1:21000"        # /api/rsiot/* 与 /api/gw/login 反代目标
+rsiot_base = "http://127.0.0.1:21000"        # /api/rsiot/* 与 /api/gw/login 反代目标（profile 可覆盖）
 simulator_base = "http://127.0.0.1:21030"    # /api/sim/* 反代目标
 
 [host.mounts]
@@ -79,10 +89,12 @@ title = "协议仿真台"
 url = "http://127.0.0.1:21010/sim/"
 service = "simulator"
 
-# --- profile：本地/远程核心切换 ---
+# --- profile（D6）：本地/远程核心切换（rsiotctl profile [name]）---
 [profile.local]
 rsiot_base = "http://127.0.0.1:21000"
 
 [profile.remote]
-# 远端核心：核心链不启动，宿主 /api/rsiot 直接反代到此处（示例地址，按现场改）
+# 远端核心：本地 rsiot 跳过（不启动、运行中则停止），宿主反代到远端并重启；
+# 远端核心不做本机首启口令轮换。示例地址按现场改。
 rsiot_base = "http://10.0.0.1:20000"
+skip = ["rsiot"]

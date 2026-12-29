@@ -14,7 +14,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rsiot_desktop_core::{start_services, stop_services, system_status};
+use rsiot_desktop_core::{start_services, stop_services, switch_profile, system_status};
 
 /// 测试失败（panic）时也停掉整条链，不留孤儿进程占着 21xxx 端口。
 struct StackGuard {
@@ -84,6 +84,13 @@ fn request(
 
 fn get(addr: &str, path: &str) -> (u16, String, String) {
     request(addr, "GET", path, "", &[])
+}
+
+/// 生成的 host.toml 是否指向给定核心基址。
+fn rsiot_ctl_host_config_base(data_dir: &Path, base: &str) -> bool {
+    std::fs::read_to_string(data_dir.join("host.toml"))
+        .map(|text| text.contains(&format!("rsiot_base = \"{base}\"")))
+        .unwrap_or(false)
 }
 
 /// 轮询直到谓词满足（核心 HTTP 就绪可能晚于 TCP 健康）。
@@ -197,6 +204,13 @@ simulator_base = "http://127.0.0.1:21030"
 admin = "{web_admin}"
 hmi = "{web_hmi}"
 sim = "{web_sim}"
+
+[profile.local]
+rsiot_base = "http://127.0.0.1:21000"
+
+[profile.remote]
+rsiot_base = "http://10.0.0.1:20000"
+skip = ["rsiot"]
 "#,
             rsiot = toml_str(Path::new(&rsiot_bin)),
             host = toml_str(&host_bin),
@@ -349,6 +363,51 @@ sim = "{web_sim}"
         assert_eq!(status, 200, "/api/sim/features: {features}");
         assert!(features.contains("features"), "{features}");
     }
+
+    // ---- D6 profile 切换（真实核心）：remote 停本地核心、宿主重启指远端 → 502；切回恢复 ----
+    let before = system_status(&config).unwrap();
+    let host_pid_before = before.iter().find(|s| s.id == "host").unwrap().pid;
+    let report = switch_profile(&config, "remote").expect("switch to remote");
+    assert!(report.host_rewritten, "host.toml 须按 remote 重写");
+    let after = system_status(&config).unwrap();
+    let rsiot = after.iter().find(|s| s.id == "rsiot").unwrap();
+    assert!(
+        rsiot.skipped && !rsiot.alive,
+        "remote 下本地核心须停止：{rsiot:?}"
+    );
+    let host_status = after.iter().find(|s| s.id == "host").unwrap();
+    assert!(host_status.alive && !host_status.skipped);
+    assert_ne!(
+        host_status.pid, host_pid_before,
+        "宿主须重启以加载远端 rsiot_base"
+    );
+    assert!(!rsiot_ctl_host_config_base(
+        &data_dir,
+        "http://127.0.0.1:21000"
+    ));
+    assert!(rsiot_ctl_host_config_base(
+        &data_dir,
+        "http://10.0.0.1:20000"
+    ));
+    // 远端 10.0.0.1:20000 不可达 → 经宿主反代 502（而不是 401/404）
+    let (status, _, _) = get(host, "/api/rsiot/api/v1/users");
+    assert_eq!(status, 502, "远端核心不可达时宿主应 502：{status}");
+    // 核心进程已停：21000 不再监听
+    let core_addr: SocketAddr = "127.0.0.1:21000".parse().unwrap();
+    assert!(TcpStream::connect_timeout(&core_addr, Duration::from_millis(300)).is_err());
+
+    let report = switch_profile(&config, "local").expect("switch back to local");
+    assert!(report.host_rewritten);
+    let back = system_status(&config).unwrap();
+    assert!(
+        back.iter().find(|s| s.id == "rsiot").unwrap().alive,
+        "切回 local 核心须重新拉起"
+    );
+    let (status, _, _) = wait_until("host /api/rsiot 401 after switching back", || {
+        let (status, _, _) = get(host, "/api/rsiot/api/v1/users");
+        (status == 401).then_some((status, String::new(), String::new()))
+    });
+    assert_eq!(status, 401);
 
     // ---- 停止：全部退出、端口释放、无孤儿 ----
     stop_services(&config, None, &mut |_| {}).expect("stop all");

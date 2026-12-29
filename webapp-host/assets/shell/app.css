@@ -14,6 +14,9 @@ button.danger { color:var(--bad); border-color:rgba(164,38,44,.35); }
 #bar button.active { background:var(--acc); }
 .entries { display:flex; gap:4px; overflow-x:auto; }
 .busy { font-size:12px; color:#fde68a; white-space:nowrap; }
+.profile-wrap { display:flex; align-items:center; gap:6px; font-size:12px; color:#cbd5e1; }
+.profile-wrap select { min-height:30px; border-radius:8px; border:1px solid #4b5563; background:#111827; color:#e5e7eb; font:inherit; padding:0 8px; }
+.profile-wrap select:disabled { opacity:.5; }
 
 .err-banner { margin:6px 10px 0; border:1px solid rgba(164,38,44,.4); background:#fdf3f3; color:var(--bad); border-radius:10px; padding:8px 14px; white-space:pre-wrap; max-height:120px; overflow:auto; }
 

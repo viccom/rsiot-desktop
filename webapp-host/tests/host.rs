@@ -384,7 +384,16 @@ async fn shell_page_has_nav_and_iframe() {
 #[tokio::test]
 async fn api_proxy_returns_502_when_upstream_down() {
     // 上游未起：反代应 502（而非 404/500），证明 /api/rsiot 路由被识别。
-    let app = build_router(state(fixtures()), vec![]);
-    let (s, _, _) = get(app, "/api/rsiot/api/v1/rtdatas").await;
+    // 端口用「绑定后立即释放」的临时端口，避免机器上恰好有服务占用固定端口（2026-12-29 实测 21000 被外部 node 进程占用）。
+    let dead = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        format!("http://{addr}")
+    };
+    let app = build_router(state_with_bases(fixtures(), &dead, &dead), vec![]);
+    let (s, _, _) = get(app.clone(), "/api/rsiot/api/v1/rtdatas").await;
+    assert_eq!(s, StatusCode::BAD_GATEWAY);
+    let (s, _, _) = get(app, "/api/sim/features").await;
     assert_eq!(s, StatusCode::BAD_GATEWAY);
 }

@@ -19,8 +19,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use rsiot_desktop_core::web_origin::same_web_origin;
 use rsiot_desktop_core::first_run;
 use rsiot_desktop_core::{
-    load_config, resolve_config_path, start_services, stop_services, system_status, ui_snapshot,
-    CloseBehavior, Progress, ServiceStatus, UiSnapshot, WebEntryView,
+    active_profile, effective_rsiot_base, load_config, resolve_config_path, start_services,
+    stop_services, switch_profile, system_status, ui_snapshot, CloseBehavior, Progress,
+    ProfileSwitchReport, ServiceStatus, UiSnapshot, WebEntryView,
 };
 use serde::Serialize;
 use tauri::webview::NewWindowResponse;
@@ -297,6 +298,11 @@ async fn initial_credentials() -> Result<Option<CredentialsView>, String> {
         if !config.app.first_run {
             return Ok(None);
         }
+        // 远端核心：本机生成的随机口令对远端无意义，不弹本机凭据。
+        let profile = active_profile(&path, &config)?;
+        if !first_run::is_loopback_base(&effective_rsiot_base(&config, profile.as_deref())) {
+            return Ok(None);
+        }
         let creds_path = first_run::data_dir(&path, &config)?.join("credentials.json");
         Ok(first_run::read_credentials(&creds_path)?.map(
             |(username, password)| CredentialsView {
@@ -305,6 +311,17 @@ async fn initial_credentials() -> Result<Option<CredentialsView>, String> {
                 path: creds_path.display().to_string(),
             },
         ))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// 切换 profile（D6）：重写 host.toml、停掉被跳过的服务、重启宿主；前端随后重载。
+#[tauri::command]
+async fn set_profile(name: String) -> Result<ProfileSwitchReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = config_path()?;
+        switch_profile(&path, &name)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -363,7 +380,8 @@ pub fn run() {
             stop,
             open_web_entry,
             initial_credentials,
-            dismiss_credentials
+            dismiss_credentials,
+            set_profile
         ])
         .build(tauri::generate_context!())
         .expect("failed to build desktop console")

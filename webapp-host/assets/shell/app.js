@@ -216,6 +216,43 @@
     };
   }
 
+  function renderProfileSelect() {
+    var wrap = $('profile-wrap');
+    var select = $('profile');
+    if (!snapshot || !snapshot.profiles || snapshot.profiles.length === 0) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    select.innerHTML = '';
+    snapshot.profiles.forEach(function (name) {
+      var option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      option.selected = name === snapshot.profile;
+      select.appendChild(option);
+    });
+    select.title = snapshot.profile_remote
+      ? '当前为远端核心：' + snapshot.rsiot_base
+      : '当前为本机核心：' + snapshot.rsiot_base;
+    select.onchange = function () {
+      var name = select.value;
+      select.disabled = true;
+      clearError();
+      $('busy').hidden = false;
+      $('busy').textContent = '切换 profile ' + name + '…';
+      invoke('set_profile', { name: name }).then(function (report) {
+        // 切换已重写 host.toml 并按需重启宿主；重载外壳页以刷新快照与 iframe
+        $('busy').textContent = '已切换到 ' + report.profile + '，正在重载…';
+        setTimeout(function () { location.reload(); }, 400);
+      }).catch(function (error) {
+        select.disabled = false;
+        $('busy').hidden = true;
+        showError(String(error));
+      });
+    };
+  }
+
   $('start').onclick = function () { begin('start'); };
   $('stop').onclick = function () { begin('stop'); };
   $('refresh').onclick = refreshStatus;
@@ -235,6 +272,7 @@
       ? '关闭本窗口会停止全部后台服务。'
       : '关闭本窗口不会停止服务（后台常驻）；停止请点「停止全部」。';
     renderEntries();
+    renderProfileSelect();
     refreshStatus();
     invoke('initial_credentials').then(showCredentials).catch(function () {});
     if (data.auto_start && !autoStarted) {
