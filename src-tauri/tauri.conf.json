@@ -9,18 +9,7 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [
-      {
-        "label": "main",
-        "title": "rs-iot 桌面",
-        "width": 900,
-        "height": 900,
-        "minWidth": 640,
-        "minHeight": 560,
-        "resizable": true,
-        "center": true
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; frame-src 'self' http://127.0.0.1:* http://localhost:*"
     }

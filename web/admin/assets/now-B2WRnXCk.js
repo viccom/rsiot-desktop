@@ -1,0 +1,1 @@
+import{Y as e,Z as t}from"./index-Dioh2h2x.js";function n(n=3e4){let r=t(Date.now()),i=setInterval(()=>{r.value=Date.now()},n);return e(()=>clearInterval(i)),r}export{n as t};

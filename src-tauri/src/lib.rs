@@ -398,6 +398,39 @@ pub fn run() {
             dismiss_credentials,
             set_profile
         ])
+        .setup(|app| {
+            // main = 单窗口外壳页（顶栏 + 单 iframe）。这里建而非 tauri.conf：
+            // 需要 `on_new_window` 钩子——HMI 运行页用 `window.open` 打开画面/预览，
+            // Tauri 默认拒绝新窗口；同源请求改在既有 main 窗口内导航（复用外壳页 + iframe）。
+            // 参考 simulator-v2 91462a4（keep same-origin links in one web window）。
+            let handle = app.handle().clone();
+            // 宿主基址（host.toml 的 [host].listen）——同源判断基准（只重定向本机宿主内的链接）。
+            let host_base = resolve_config_path(None, false)
+                .ok()
+                .and_then(|path| load_config(&path).ok())
+                .and_then(|config| config.host.listen.clone())
+                .map(|listen| format!("http://{listen}"))
+                .unwrap_or_else(|| "http://127.0.0.1:21010".to_string());
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("rs-iot 桌面")
+                .inner_size(900.0, 900.0)
+                .min_inner_size(640.0, 560.0)
+                .center()
+                .on_new_window(move |requested, _features| {
+                    // 只处理本机宿主内的同源 `window.open`：改在既有 main 窗口的 iframe 内导航
+                    // （外壳页监听 shell-open-url）；外部链接一律拒绝，壳不开未跟踪 WebView。
+                    if same_web_origin(&host_base, requested.as_str()) {
+                        let _ = handle.emit("shell-open-url", requested.as_str().to_string());
+                        if let Some(window) = handle.get_webview_window("main") {
+                            let _ = window.set_focus();
+                        }
+                    }
+                    NewWindowResponse::Deny
+                })
+                .build()
+                .map_err(|error| format!("创建 main 窗口失败：{error}"))?;
+            Ok(())
+        })
         .build(tauri::generate_context!())
         .expect("failed to build desktop console")
         .run(|app, event| {

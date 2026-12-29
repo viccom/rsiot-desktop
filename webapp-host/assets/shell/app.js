@@ -264,6 +264,13 @@
     showEntry(event.payload);
   }).catch(function (error) { showError(String(error)); });
 
+  // HMI/管理台内 `window.open`（同源）→ Tauri on_new_window 拦下并回发此事件：
+  // 在既有 iframe 内导航（不新开 WebView/标签页）。
+  listen('shell-open-url', function (event) {
+    var frame = $('frame');
+    if (frame && typeof event.payload === 'string') frame.src = event.payload;
+  }).catch(function () {});
+
   invoke('snapshot').then(function (data) {
     snapshot = data;
     $('title').textContent = data.title || 'rs-iot 桌面';
