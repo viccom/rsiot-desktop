@@ -27,11 +27,17 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// 关窗行为（`[app] close_behavior`）。三档语义都要在外壳页底部写明，不要硬编码其一。
 #[serde(rename_all = "lowercase")]
 pub enum CloseBehavior {
+    /// 关窗 = 壳退出，服务继续跑（下次开壳认出它们已在运行）。
     #[default]
     Keep,
+    /// 关窗 = 停止全部服务（含 Web 宿主）并退出。
     Stop,
+    /// 关窗 = 隐藏到系统托盘，服务继续跑；托盘左键切换显示/隐藏，右键菜单「完全退出」才全停
+    ///（2026-12-29 用户裁决：桌面程序应像常驻工具，× 不是退出）。
+    Tray,
 }
 
 fn default_true() -> bool {
@@ -949,6 +955,28 @@ pub fn is_resident(service: &ServiceConfig) -> bool {
         .file_stem()
         .and_then(|stem| stem.to_str())
         .is_some_and(|stem| stem.starts_with("webapp-host"))
+}
+
+/// 「完全退出」信号文件（`<state_dir>/exit.requested`）。
+///
+/// 外壳页是远程页，不能 invoke 自定义命令（复盘 §九/§十），所以面板「完全退出」按钮走：
+/// 按钮 → 宿主 `POST /__ctl/exit` 写本标记 → 壳后台线程每 500ms 看一眼 → 删标记并走与关窗全停
+/// **同一条** `stop_services(None)` + exit 路径（含编排锁争用重试）。用文件而不是内存标志：
+/// 宿主写完意图就死也不丢；壳启动时先清一次，避免上次没消费掉的陈旧标记让本次一开即退。
+pub fn exit_request_path(config_path: &Path) -> Result<PathBuf, String> {
+    let config = load_config(config_path)?;
+    Ok(state_dir(config_path, &config).join("exit.requested"))
+}
+
+/// 宿主侧：写「完全退出」标记（幂等；内容写 PID 只为排障）。
+pub fn request_exit(config_path: &Path) -> Result<(), String> {
+    let path = exit_request_path(config_path)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("创建状态目录 {} 失败：{error}", parent.display()))?;
+    }
+    fs::write(&path, format!("{}\n", std::process::id()))
+        .map_err(|error| format!("写入退出标记 {} 失败：{error}", path.display()))
 }
 
 fn service_name(service: &ServiceConfig) -> String {
@@ -3053,6 +3081,24 @@ service = "a"
                 "{program} 不该被当成常驻控制台"
             );
         }
+    }
+
+    /// 「完全退出」标记：宿主写在 state_dir 下、壳能按同一配置找到；重复写幂等。
+    #[test]
+    fn exit_request_marker_lives_in_state_dir_and_is_idempotent() {
+        let dir = temp_dir("exit-marker");
+        let config_path = dir.join("console.toml");
+        fs::write(
+            &config_path,
+            "[app]\ntitle = \"t\"\nstate_dir = \".state\"\n\n[[services]]\nid = \"a\"\nprogram = \"sh\"\n",
+        )
+        .unwrap();
+        request_exit(&config_path).unwrap();
+        request_exit(&config_path).unwrap();
+        let marker = exit_request_path(&config_path).unwrap();
+        assert_eq!(marker, dir.join(".state").join("exit.requested"));
+        assert!(marker.is_file(), "标记须落盘：{}", marker.display());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

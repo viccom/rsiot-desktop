@@ -111,9 +111,9 @@ fn resident_console_layout_is_pinned() {
     assert!(
         matches!(
             config.app.close_behavior,
-            rsiot_desktop_core::CloseBehavior::Stop
+            rsiot_desktop_core::CloseBehavior::Tray
         ),
-        "演示包关窗必须停全部服务（方案 2 的「退出」语义）"
+        "演示包关窗 = 最小化到托盘（2026-12-29 用户裁决；全停靠托盘/面板「完全退出」）"
     );
     let by = |id: &str| config.services.iter().find(|s| s.id == id).unwrap();
     let host = by("host");

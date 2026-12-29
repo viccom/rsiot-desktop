@@ -14,10 +14,12 @@
 title = "rs-iot 桌面"
 auto_start = true
 auto_open = true
-# stop（方案 2）：关窗 = 壳停**全部**服务（含 Web 宿主）后退出。面板「停止全部」只停后台进程，
-# 宿主是常驻控制台（不停、不列）；所以「退出」与「停后台」是两个动作，各自语义明确。
-close_behavior = "stop"
-# keep: 关窗不停服务（后台常驻，下次开壳认出它们已在运行）
+# tray（2026-12-29 用户裁决）：× = 最小化到系统托盘，后台继续跑；托盘左键切换显示/隐藏，右键菜单
+# 【显示/隐藏，完全退出】；面板「完全退出」= 停止全部（含 Web 宿主）并关闭桌面程序（经宿主落标记、壳消费）。
+# 面板「停止全部」仍只停后台进程，宿主常驻不列不停。
+close_behavior = "tray"
+# stop: 关窗 = 壳停全部服务（含 Web 宿主）后退出（无托盘）
+# keep: 关窗 = 壳退出、服务继续跑（下次开壳认出它们已在运行；无托盘）
 state_dir = ".rsiot-desktop"
 log_dir = "logs"
 default_profile = "local"
@@ -42,7 +44,7 @@ stop_timeout_ms = 8_000
 
 [catalog.host]
 # 常驻控制台：可执行文件在 bin/（与其他托管后台程序同置，包根只留壳）。「停止全部」**不**停它
-#（外壳页就是它提供的，停了页面即成僵尸）；全停靠关窗（close_behavior = "stop"）或 rsiotctl stop。
+#（外壳页就是它提供的，停了页面即成僵尸）；全停靠托盘右键 / 面板「完全退出」或 CLI rsiotctl stop。
 program = "bin/webapp-host.exe"
 args = ["--config", "{data_dir}/host.toml"]
 # 控制面 /__ctl/* 与顶层外壳页 /__shell 要读 **console.toml**（web_entries / app），

@@ -14,7 +14,7 @@ rs-iot 生态的**通用桌面薄客户端**：Tauri 2 壳 + `rsiotctl` CLI + �
 - `webapp-host/`：单口同源宿主（替代 rsiot-web）。
   - `/`→管理台、`/hmi/`→HMI、`/sim/`→仿真器；`/api/rsiot`+`/api/gw/login`→rs-iot 核心；`/api/sim`→仿真器；`/__shell`→外壳页。
 - `web/`：外置前端 dist（`admin/` 管理台、`hmi/` HMI、`sim/` 仿真器副本 + 前缀重定）。
-- `src-tauri/`：Tauri 壳（单实例/单窗口/关窗行为）。
+- `src-tauri/`：Tauri 壳（单实例/单窗口/关窗行为/托盘）。
 - `packaging/console.toml`：唯一配置（服务目录 + host 挂载 + profile + web_entries）；
   `[app] admin_password = "admin"` = 演示形态固定口令（无随机口令/凭据文件/首启弹窗；删掉则回落到随机口令流程）。
 - `packaging/sync-web.sh`：从各源仓 dist 同步三套外置前端（幂等）。
@@ -24,8 +24,11 @@ rs-iot 生态的**通用桌面薄客户端**：Tauri 2 壳 + `rsiotctl` CLI + �
 - 便携包布局（2026-12-29 用户裁决）：包根**只留壳** `rsiot-desktop.exe`；`rsiotctl`/`webapp-host`/`rs-iot`/`simulator`
   全在 `bin/`（将来托管的后台程序同置）；仿真器配置 `simulator/{plant.demo.yaml,scripts/}`（不放 `data/`——那是首启
   生成目录，删它即重置）；`packaging/verify-package-shape.sh` 锁定该形状。
-- 停止语义（方案 2「常驻控制台」）：面板「停止全部」只停后台进程（rs-iot/仿真器），`webapp-host` 常驻不列不停；
-  关窗（`close_behavior = "stop"`）或 `rsiotctl stop` 才是全停。内核 `is_resident()` + `status.resident` 是同一判定源。
+- 停止/退出语义（方案 2「常驻控制台」+ 托盘）：面板「停止全部」只停后台进程（rs-iot/仿真器），`webapp-host`
+  常驻不列不停；× = 最小化到托盘（`close_behavior = "tray"`；托盘左键显示/隐藏，右键【显示/隐藏，完全退出】）；
+  面板「完全退出」/ 托盘「完全退出」/ `rsiotctl stop` 才全停。面板按钮走 `POST /__ctl/exit` → 宿主落
+  `<state_dir>/exit.requested` → 壳 500ms 轮询消费 → 与关窗全停同一条 `stop_services(None)` + exit 路径
+  （远程页不能 invoke 自定义命令，不走 Tauri IPC）。内核 `is_resident()` + `status.resident` 是同一判定源。
 - `packaging/build-package.sh`：组装便携包（可选壳 + `bin/{rsiotctl,webapp-host,rs-iot,simulator}` +
   打包期门禁：`SIMULATOR_FEATURES`（缺省 `default`）静态核对 `plant.demo.yaml` 的 `drivers.*.protocol` 所需 feature ⊆ 声明面——
   本机跑不了 .exe，运行期「driver … is not compiled in」只能靠这条提前拦（2026-12-29 Windows 实测踩到）；

@@ -172,6 +172,68 @@ try {
     await page.close()
   }
 
+  // ⑨ 托盘形态（close_behavior = tray）的面板：× / Esc 关闭面板；「完全退出」= POST /__ctl/exit
+  //   （宿主落标记、壳消费后全停并退出——远程页不走 Tauri IPC，复盘 §九）；取消则不发请求；
+  //   fine print 写明「× = 最小化到托盘、完全退出才全停」。
+  {
+    const page = await browser.newPage()
+    await page.addInitScript(() => { window.confirm = () => true })
+    const httpCtl = []
+    await page.route('**/__ctl/**', (route) => {
+      const u = new URL(route.request().url())
+      httpCtl.push(u.pathname + ':' + route.request().method())
+      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'tray', auto_start: false, auto_open: false, profiles: [], profile: 'local', profile_remote: false, rsiot_base: 'http://127.0.0.1:21000', web_entries: [{ id: 'admin', title: '管理台', url: '/', service: 'host', default: true }] }) })
+      if (u.pathname.endsWith('/status')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ services: [
+        { id: 'host', name: 'Web 宿主', alive: true, healthy: true, resident: true },
+        { id: 'rsiot', name: 'rs-iot 核心', alive: true, healthy: true, resident: false },
+      ] }) })
+      if (u.pathname.endsWith('/exit')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'accepted' }) })
+      return route.abort('connectionrefused')
+    })
+    await page.goto(base + '/__shell', { waitUntil: 'domcontentloaded' })
+    await page.waitForTimeout(400)
+    const note = await page.locator('#close-note').innerText()
+    ok(note.includes('最小化到托盘') && note.includes('完全退出'), `tray 文案：× = 最小化到托盘、完全退出才全停（实际：${note}）`)
+
+    await page.click('#toggle-services'); await page.waitForTimeout(100)
+    ok(await page.locator('#services').isVisible(), '点「服务」打开面板')
+    await page.click('#close-services'); await page.waitForTimeout(100)
+    ok(!(await page.locator('#services').isVisible()), '点面板 × 关闭面板')
+    await page.click('#toggle-services'); await page.waitForTimeout(100)
+    await page.keyboard.press('Escape'); await page.waitForTimeout(100)
+    ok(!(await page.locator('#services').isVisible()), '按 Esc 关闭面板')
+
+    await page.click('#toggle-services'); await page.waitForTimeout(100)
+    httpCtl.length = 0
+    await page.click('#exit'); await page.waitForTimeout(500)
+    const calls = httpCtl.slice()
+    ok(calls.includes('/__ctl/exit:POST') && !calls.some((c) => c.includes('/__ctl/stop:POST')), `点「完全退出」→ POST /__ctl/exit（不是 /stop）（实际：${calls.join(',') || '无'}）`)
+    const pstep = await page.locator('#pstep').innerText()
+    ok(pstep.includes('正在退出'), `页面显示「正在退出…」（实际：${pstep}）`)
+    ok(await page.locator('#exit').isDisabled(), '退出中「完全退出」按钮禁用（防连点）')
+    await page.close()
+
+    // 用户在确认框点「取消」：不得发任何退出/停止请求
+    const page2 = await browser.newPage()
+    await page2.addInitScript(() => { window.confirm = () => false })
+    const calls2 = []
+    await page2.route('**/__ctl/**', (route) => {
+      const u = new URL(route.request().url())
+      calls2.push(u.pathname + ':' + route.request().method())
+      if (u.pathname.endsWith('/snapshot')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: 't', config_path: 'x', close_behavior: 'tray', auto_start: false, auto_open: false, profiles: [], profile: 'local', profile_remote: false, rsiot_base: 'http://127.0.0.1:21000', web_entries: [{ id: 'admin', title: '管理台', url: '/', service: 'host', default: true }] }) })
+      if (u.pathname.endsWith('/status')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ services: [] }) })
+      return route.abort('connectionrefused')
+    })
+    await page2.goto(base + '/__shell', { waitUntil: 'domcontentloaded' })
+    await page2.waitForTimeout(400)
+    await page2.click('#toggle-services'); await page2.waitForTimeout(100)
+    calls2.length = 0
+    await page2.click('#exit'); await page2.waitForTimeout(300)
+    ok(!calls2.some((c) => c.includes('/__ctl/exit') || c.includes('/__ctl/stop')), `确认框点「取消」→ 不发请求（实际：${calls2.join(',') || '无'}）`)
+    ok(!(await page2.locator('#exit').isDisabled()), '取消后「完全退出」按钮仍可用')
+    await page2.close()
+  }
+
 } finally {
   await browser.close()
   server.close()

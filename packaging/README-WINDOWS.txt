@@ -14,11 +14,13 @@ rsiot-desktop 便携包（Windows x64）
        bin\rsiotctl demo          手动（重）播种演示工程：只补缺不覆盖，核心须在运行
        bin\rsiotctl profile remote    切到远端核心（跳过本地 rs-iot；远端不播种）
        bin\rsiotctl stop          **彻底退出**：停止全部（含 Web 宿主）
-   停止与退出（两个动作，语义不同）：
+   停止、退出与托盘（三个动作，语义不同）：
    - 壳上「服务」抽屉的「停止全部」：只停**后台进程**（rs-iot 核心、仿真器）。Web 宿主是常驻控制台，
-     不在列表里、也不会被停——页面始终活着，停完可直接再点「启动核心链」。
-   - 关闭窗口：停止全部后台服务（含 Web 宿主）并退出（console.toml 的 close_behavior = "stop"）。
-   - 命令行 bin\rsiotctl stop：与关窗等价，含 Web 宿主。
+     不在列表里、也不会被停——页面始终活着，停完可直接再点「启动核心链」。面板右上角 × 或 Esc 关闭面板。
+   - 面板「完全退出」 / 托盘右键「完全退出」：停止全部后台服务（含 Web 宿主）并关闭桌面程序。
+   - 关闭窗口（×）：**最小化到系统托盘**，后台继续运行（console.toml 的 close_behavior = "tray"）。
+     托盘左键：切换窗口显示/隐藏；再次双击 rsiot-desktop.exe 也会把窗口拉回。
+   - 命令行 bin\rsiotctl stop：停全部后台服务（含 Web 宿主），壳窗口不关。
 
 系统要求
 --------
@@ -74,7 +76,9 @@ packaging-line / wtp-overview / wtp-filtration / wtp-highlift）。全部「只�
 - 仿真台打不开：bin\rsiotctl start simulator 或壳上手动启动。
 - HMI 九屏没数：bin\rsiotctl status 看 simulator 是否 healthy；bin\rsiotctl demo 看播种报告；
 - 「停止全部」后 Web 宿主还在跑（端口 21010 仍监听）：这是设计——它是常驻控制台，停了页面就没了。
-  要全部停掉请关窗，或 bin\rsiotctl stop。
+  要全部停掉请用面板/托盘的「完全退出」，或 bin\rsiotctl stop。
+- 点 × 后窗口不见了：它最小化到托盘了（右下角托盘图标：左键显示/隐藏，右键「完全退出」）。
+  不想要托盘、希望 × 直接全停退出：console.toml 改 close_behavior = "stop" 后重开。
   管理台「实例」页看 demo-modbus/demo-opcua/demo-iec104 是否 running。
 - 仿真器报「driver xxx is not compiled in: <协议> over tcp (feature <f>) is not compiled in」：
   包内 simulator.exe 的编译面不含该协议从站（裁剪档）。本包 simulator 按 TCP 从站全量编译

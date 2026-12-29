@@ -27,11 +27,12 @@
 
   <aside id="services" class="drawer" hidden>
     <div class="panel">
-      <h2>后台服务 <span class="hint" id="sub"></span></h2>
+      <h2>后台服务 <span class="hint" id="sub"></span><button class="close" id="close-services" title="关闭面板（Esc）" aria-label="关闭后台服务面板">×</button></h2>
       <div class="toolbar">
         <button class="primary" id="start">启动核心链</button>
         <button id="refresh">刷新</button>
-        <button class="danger" id="stop">停止全部</button>
+        <button class="danger" id="stop" title="只停 rs-iot 核心、仿真器；Web 宿主常驻">停止全部</button>
+        <button class="danger" id="exit" title="停止全部后台服务（含 Web 宿主）并关闭桌面程序">完全退出</button>
       </div>
       <div class="progress" id="progress" hidden>
         <div class="pstep" id="pstep"></div>

@@ -435,3 +435,40 @@ async fn api_proxy_returns_502_when_upstream_down() {
     let (s, _, _) = get(app, "/api/sim/features").await;
     assert_eq!(s, StatusCode::BAD_GATEWAY);
 }
+
+// ---- 控制面：面板「完全退出」只写标记文件（壳消费后全停并退出）----
+
+#[tokio::test]
+async fn ctl_exit_writes_the_marker_the_shell_consumes() {
+    use rsiot_desktop_core::exit_request_path;
+    let dir = fixtures();
+    let config = dir.join("console.toml");
+    std::fs::write(
+        &config,
+        "[app]\ntitle = \"t\"\nstate_dir = \".state\"\n\n[[services]]\nid = \"a\"\nprogram = \"sh\"\n",
+    )
+    .unwrap();
+    let app = build_router(state(dir.clone()), vec![], config.clone());
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/__ctl/exit")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "exit 请求须被接受");
+    let body = axum::body::to_bytes(resp.into_body(), 1 << 10)
+        .await
+        .unwrap();
+    assert_eq!(&body[..], b"{\"status\":\"accepted\"}");
+    let marker = exit_request_path(&config).unwrap();
+    assert!(
+        marker.is_file(),
+        "壳要消费的标记须落盘：{}",
+        marker.display()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

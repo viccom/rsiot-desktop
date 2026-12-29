@@ -308,3 +308,52 @@ connection refused。用户面对一个看起来正常、实际全死的界面�
 - 包根 cmd 里运行 `bin\rsiotctl.exe`（config 向上查找）——Linux 同布局已验，Windows 待验。
 - 运行期 rs-iot 会在包根自建 `scripts/_lib/`（Lua 共享库，rs-iot 自身约定）与 `pki/`——属运行期目录，
   不在交付布局内；门禁只认旧布局特征文件 `scripts/plant_demo.lua`，不会误报。
+
+## 十一、第六轮：托盘常驻 + 面板「完全退出」+ 面板可关闭（2026-12-29 晚）
+
+### 11.1 需求（用户真机验收方案 2 通过后追加）
+
+① 服务面板加关闭按钮；② 面板加「完全退出」（停后台进程 + 关桌面程序）；③ 窗口 × 改为最小化到托盘；
+④ 托盘右键菜单【显示/隐藏，完全退出】，左键切换窗口显示/隐藏。
+
+### 11.2 设计
+
+- **`CloseBehavior::Tray`（第三档）**：× → `prevent_close()` + `hide()`，进程与服务都留着；托盘只在 `tray`
+  档创建（`keep`/`stop` 不出现托盘，语义不混）。单实例回调本就 `unminimize + show + set_focus`，隐藏后
+  再双击 exe 能把窗口拉回。三档文案都从 `snapshot.close_behavior` 派生写进面板 fine print。
+- **「完全退出」的通道——为什么是文件**：外壳页是远程页、不能 invoke 自定义命令（§十.1 已证），面板按钮
+  不能直接叫壳退出。走：按钮 → `POST /__ctl/exit` → 宿主**只写** `<state_dir>/exit.requested`（不停任何
+  服务、不自杀）→ 壳后台线程每 500ms 看一眼 → 见到即删并走 `exit_app`（与关窗全停同一条
+  `stop_all_before_exit` + `exit(0)`）。选文件而不是内存标志/Tauri 事件：宿主写完意图就死也不丢；壳启动
+  先清陈旧标记（上次被强杀没消费掉）；Linux 上能端到端验到「POST → 标记落盘」，真机不依赖任何未验证的
+  IPC 假设——这是 §9.2 教训的直接应用。
+- **`exit_app` 三入口共用**（关窗 `stop` 档 / 托盘「完全退出」/ 面板标记），`STOPPING` 原子去重，连点只排一次。
+- **面板**：标题栏 `×` 与 Esc 关闭；「完全退出」先 `confirm`（破坏性操作），请求发出后按钮禁用、显示
+  「正在退出…」；8s 内壳没动（浏览器直开本页 / 壳异常）给回落提示「用托盘右键或关窗」，不留死按钮。
+- **托盘**：`TrayIconBuilder` + `MenuItem`【显示/隐藏，完全退出】；`show_menu_on_left_click(false)`，
+  左键 `MouseButtonState::Up` 切换（可见 → 隐藏；隐藏/最小化 → 显示 + 聚焦）；图标复用
+  `app.default_window_icon()`（bundle.icon 的 32x32.png），不引入 `image-png` feature。
+- **依赖**：tauri 加 `tray-icon` feature（tray-icon 0.27 / muda 0.19 已在 registry 与 Cargo.lock，锁文件无变化）。
+
+### 11.3 验证
+
+- Rust **122 passed / 0 failed**（+2：退出标记落盘幂等且在 state_dir、`POST /__ctl/exit` 落标记）；
+  fmt 干净（workspace 与 `src-tauri` 分开跑——后者被 workspace exclude，`cargo fmt --all` 不覆盖它）；
+  clippy 干净（core/host Linux；壳 Windows 目标 `cargo xwin clippy -D warnings`）。
+  **顺手修**：上一轮改 `pv` 断言后没重跑 clippy，带进 `manual_range_contains`；本轮三处范围断言统一为
+  `(a..b).contains(&x)`。
+- e2e：`bootstrap` 18 断言不变；`shell_nav` **27 断言**（⑨ 新增 9 条：tray 文案、× 关面板、Esc 关面板、
+  完全退出 → `POST /__ctl/exit` 且不是 `/stop`、显示「正在退出…」、按钮禁用、取消不发请求、取消后按钮可用）。
+- 真栈 `seed_provision` 通过；Linux 包门禁 **22 ok + 1 skip（无壳）**、doctor ok。
+- **停止专项 26/26**（上一版 21 条 + `/__ctl/exit` 落标记、落标记后宿主仍活、CLI 收尾端口释放）。
+- 5 轮复测与 Windows 包门禁：见下方「11.5 结果」。
+- 壳：`build-tauri-windows.sh` 2m36s 通过（tray-icon/muda 的 Windows 目标首次编译），exe 12.27MB（+284KB）；
+  五个托盘/退出字面量（显示/隐藏、完全退出、tooltip、exit.requested、正在停止全部后台服务）均在 exe 内。
+
+### 11.4 真机待验（本机无 WebView / 托盘，一条都测不了）
+
+- × 后窗口消失、托盘图标出现；左键切换显示/隐藏；右键菜单两项可用；隐藏状态下服务仍在跑。
+- 托盘「完全退出」与面板「完全退出」：全停 + 壳进程退出 + 端口释放 + **托盘图标即时消失**（Windows 上
+  壳若被硬杀会留「幽灵图标」直到鼠标划过；`app.exit(0)` 走正常退出路径应会清理，需真机确认）。
+- 隐藏到托盘后再次双击 exe → 窗口回来（单实例回调）。
+- 托盘 tooltip / 菜单中文显示（muda 走 Win32 Unicode，未验）。

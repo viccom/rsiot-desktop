@@ -18,14 +18,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use rsiot_desktop_core::web_origin::same_web_origin;
 use rsiot_desktop_core::first_run;
+use rsiot_desktop_core::web_origin::same_web_origin;
 use rsiot_desktop_core::{
-    active_profile, effective_rsiot_base, load_config, resolve_config_path, start_services,
-    stop_services, switch_profile, system_status, ui_snapshot, CloseBehavior, Progress,
-    ProfileSwitchReport, ServiceStatus, UiSnapshot, WebEntryView,
+    active_profile, effective_rsiot_base, exit_request_path, load_config, resolve_config_path,
+    start_services, stop_services, switch_profile, system_status, ui_snapshot, CloseBehavior,
+    ProfileSwitchReport, Progress, ServiceStatus, UiSnapshot, WebEntryView,
 };
 use serde::Serialize;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -136,10 +138,7 @@ fn config_path() -> Result<PathBuf, String> {
 /// 跑任务，这时 `stop_services` 会立刻报「另一个编排器正在运行」。旧代码 `let _ =` 吞掉这个错
 /// 再 `exit(0)`，结果是**窗口没了、后台还在跑**（2026-12-29 复审发现）。对这一个瞬时错误做有界
 /// 重试等锁释放；其它错误原样返回，由调用方记录（仍退出，但不再静默）。
-fn stop_all_before_exit(
-    path: &Path,
-    mut progress: impl FnMut(Progress),
-) -> Result<(), String> {
+fn stop_all_before_exit(path: &Path, mut progress: impl FnMut(Progress)) -> Result<(), String> {
     const LOCK_BUSY: &str = "另一个编排器正在运行";
     const RETRY_EVERY: Duration = Duration::from_millis(500);
     // 上限取最坏情况：一条核心链 start 的超时之和（30+30+20s）再留余量。
@@ -165,6 +164,103 @@ fn desktop_host_base() -> String {
         .and_then(|config| config.host.listen.clone())
         .map(|listen| format!("http://{listen}"))
         .unwrap_or_else(|| "http://127.0.0.1:21010".to_string())
+}
+
+/// 「完全退出」= 停止全部后台服务（含 Web 宿主）并退出壳。三个入口共用这一条路：
+/// 关窗（`close_behavior = stop`）、托盘右键「完全退出」、面板按钮（宿主落标记 → 壳轮询消费）。
+/// `STOPPING` 保证连点只排一次。
+fn exit_app(app: &tauri::AppHandle) {
+    if STOPPING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    update_task(app, |task| task.begin("stop", "正在停止全部后台服务…"));
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let outcome = match config_path() {
+            Ok(path) => {
+                let handle = handle.clone();
+                stop_all_before_exit(&path, move |progress| report(&handle, &progress, false))
+            }
+            Err(error) => Err(error),
+        };
+        match outcome {
+            Ok(()) => update_task(&handle, |task| task.finish(true, "服务已停止，正在退出")),
+            Err(error) => update_task(&handle, |task| {
+                task.finish(false, format!("停止后台服务失败（仍将退出）：{error}"))
+            }),
+        }
+        handle.exit(0);
+    });
+}
+
+/// 托盘左键 / 菜单「显示/隐藏」：可见 → 隐藏；隐藏或最小化 → 显示并聚焦。
+fn toggle_main_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if window.is_visible().unwrap_or(false) {
+        let _ = window.hide();
+    } else {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// 面板「完全退出」的消费端：外壳页是远程页、不能 invoke 自定义命令，按钮只让宿主落
+/// `<state_dir>/exit.requested`；这里每 500ms 看一眼，见到就删掉并走 `exit_app`。
+/// 启动时先清陈旧标记——上次壳被强杀没消费掉的话，不能让这次一开即退。
+fn spawn_exit_watcher(handle: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let Ok(path) = config_path() else {
+            return;
+        };
+        let Ok(marker) = exit_request_path(&path) else {
+            return;
+        };
+        let _ = std::fs::remove_file(&marker);
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            if !marker.exists() {
+                continue;
+            }
+            let _ = std::fs::remove_file(&marker);
+            exit_app(&handle);
+            return;
+        }
+    });
+}
+
+/// 托盘（仅 `close_behavior = tray`）：图标取应用图标；右键菜单【显示/隐藏，完全退出】；
+/// 左键切换窗口显示/隐藏（关掉 tray-icon「左键弹菜单」的默认行为，菜单只走右键）。
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show_hide = MenuItem::with_id(app, "toggle", "显示/隐藏", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "完全退出", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show_hide, &quit])?;
+    let mut builder = TrayIconBuilder::with_id("main")
+        .tooltip("rs-iot 桌面：左键显示/隐藏，右键菜单")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "toggle" => toggle_main_window(app),
+            "quit" => exit_app(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                toggle_main_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
 }
 
 fn service_ready(entry: &WebEntryView) -> Result<(), String> {
@@ -371,13 +467,13 @@ async fn initial_credentials() -> Result<Option<CredentialsView>, String> {
             return Ok(None);
         }
         let creds_path = first_run::data_dir(&path, &config)?.join("credentials.json");
-        Ok(first_run::read_credentials(&creds_path)?.map(
-            |(username, password)| CredentialsView {
+        Ok(
+            first_run::read_credentials(&creds_path)?.map(|(username, password)| CredentialsView {
                 username,
                 password,
                 path: creds_path.display().to_string(),
-            },
-        ))
+            }),
+        )
     })
     .await
     .map_err(|error| error.to_string())?
@@ -481,6 +577,10 @@ pub fn run() {
                 })
                 .build()
                 .map_err(|error| format!("创建 main 窗口失败：{error}"))?;
+            if CLOSE_BEHAVIOR.get() == Some(&CloseBehavior::Tray) {
+                setup_tray(app)?;
+            }
+            spawn_exit_watcher(app.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -494,38 +594,27 @@ pub fn run() {
             else {
                 return;
             };
-            if label != "main" || CLOSE_BEHAVIOR.get() != Some(&CloseBehavior::Stop) {
+            if label != "main" {
                 return;
             }
-            // A window is destroyed BEFORE `ExitRequested` fires, so that
-            // event cannot be used to stop services: by then the window is
-            // already gone and `prevent_exit()` would strand a headless
-            // process. Intercept the close request instead.
-            api.prevent_close();
-            if STOPPING.swap(true, Ordering::SeqCst) {
-                return;
-            }
-            let handle = app.clone();
-            update_task(&handle, |task| {
-                task.begin("stop", "关闭窗口：正在停止后台服务…")
-            });
-            tauri::async_runtime::spawn_blocking(move || {
-                let outcome = match config_path() {
-                    Ok(path) => {
-                        let handle = handle.clone();
-                        stop_all_before_exit(&path, move |progress| {
-                            report(&handle, &progress, false);
-                        })
+            match CLOSE_BEHAVIOR.get() {
+                // × = 最小化到托盘：窗口藏起来，进程与服务都留着；托盘左键 / 菜单 / 再次双击 exe 拉回。
+                Some(CloseBehavior::Tray) => {
+                    api.prevent_close();
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.hide();
                     }
-                    Err(error) => Err(error),
-                };
-                match outcome {
-                    Ok(()) => update_task(&handle, |task| task.finish(true, "服务已停止，正在退出")),
-                    Err(error) => update_task(&handle, |task| {
-                        task.finish(false, format!("停止后台服务失败（窗口仍将退出）：{error}"))
-                    }),
                 }
-                handle.exit(0);
-            });
+                // A window is destroyed BEFORE `ExitRequested` fires, so that
+                // event cannot be used to stop services: by then the window is
+                // already gone and `prevent_exit()` would strand a headless
+                // process. Intercept the close request instead.
+                Some(CloseBehavior::Stop) => {
+                    api.prevent_close();
+                    exit_app(app);
+                }
+                // Keep：默认关闭 → 壳退出，服务继续跑（下次开壳认出它们）。
+                _ => {}
+            }
         });
 }

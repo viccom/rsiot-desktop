@@ -3,6 +3,8 @@
 // iframe 同源 → SameSite=Lax 会话 cookie 正常发送，SSE 不再 401（消除 Tauri 双 origin 跨站）。
 // 进程控制经宿主 `/__ctl/*`（webapp-host 转 rsiot-desktop-core，与 rsiotctl 同源）。
 // 宿主是**常驻控制台**（方案 2）：服务列表不显示它、「停止全部」不停它；关窗才全停。
+// 关窗行为由 console.toml 的 close_behavior 决定（tray = 最小化到托盘 / stop = 全停退出 / keep = 壳退服务留），
+// 面板「完全退出」在任何一档都 = 停止全部 + 关闭桌面程序（经宿主落标记、壳消费，不走 Tauri IPC）。
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -119,6 +121,24 @@
   function showFatal(e) {
     $('pstep').textContent = '失败'; $('pmsg').className = 'pmsg err'; $('pmsg').textContent = String(e);
   }
+  function hideServices() { $('services').hidden = true; }
+  // 面板「完全退出」：停止全部后台服务（含 Web 宿主）并关闭桌面程序。远程页不能 invoke 壳的
+  // 自定义命令（复盘 §九），所以这里只 POST /__ctl/exit 让宿主落一个标记文件；壳的后台线程看到
+  // 标记后走关窗全停同一条路（stop_services 全停 + exit），本页随宿主一起消失是预期。
+  // 壳 8 秒内没动（浏览器直开本页 / 壳异常）就提示改用托盘或关窗，不让用户对着死按钮。
+  function exitApp() {
+    if (!window.confirm('完全退出：停止全部后台服务（含 Web 宿主）并关闭桌面程序？')) return;
+    clearError(); $('services').hidden = false; $('progress').hidden = false;
+    $('pstep').textContent = '正在退出…'; $('pmsg').className = 'pmsg'; $('pmsg').textContent = '停止全部后台服务并关闭桌面程序';
+    $('start').disabled = true; $('stop').disabled = true; $('exit').disabled = true;
+    api('/exit', { method: 'POST' }).then(function () {
+      setTimeout(function () {
+        $('pstep').textContent = '仍在运行'; $('pmsg').className = 'pmsg err';
+        $('pmsg').textContent = '壳未响应退出请求（8 秒）。请用托盘右键「完全退出」，或关闭窗口。';
+        $('exit').disabled = false;
+      }, 8000);
+    }).catch(showFatal);
+  }
 
   function showCredentials(cred) {
     if (!cred) return;
@@ -150,6 +170,9 @@
 
   $('start').onclick = function () { begin('start'); };
   $('stop').onclick = function () { begin('stop'); };
+  $('exit').onclick = exitApp;
+  $('close-services').onclick = hideServices;
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hideServices(); });
   $('refresh').onclick = refreshStatus;
   $('toggle-services').onclick = function () { $('services').hidden = !$('services').hidden; };
 
@@ -169,9 +192,11 @@
     snapshot = data;
     $('title').textContent = data.title || 'rs-iot 桌面';
     $('sub').textContent = data.config_path;
-    // 文案从配置派生（两种取向都要说清「停止全部」停谁、关窗停不停），不硬编码其中一种。
+    // 文案从配置派生（三档都要说清「停止全部」停谁、关窗干什么），不硬编码其中一种。
     $('close-note').textContent = '「停止全部」只停后台服务（rs-iot 核心、仿真器）；Web 宿主是常驻控制台，不在此列表、也不参与停止。'
-      + (data.close_behavior === 'stop' ? '关闭本窗口会停止全部后台服务并退出。' : '关闭本窗口不会停止任何服务。');
+      + (data.close_behavior === 'stop' ? '关闭本窗口会停止全部后台服务并退出。'
+        : data.close_behavior === 'tray' ? '关闭窗口 = 最小化到托盘（后台继续运行）；托盘左键切换显示/隐藏，右键「完全退出」或面板「完全退出」才停止全部并退出。'
+        : '关闭本窗口不会停止任何服务。');
     renderEntries(); renderProfileSelect(); refreshStatus();
     if (data.credentials) showCredentials(data.credentials);
     // `?booted=1`：顶层窗口由内嵌引导页（bootstrap）在拉起核心链并等宿主健康后导航而来，

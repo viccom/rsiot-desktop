@@ -8,6 +8,9 @@
 //! 「停止全部」= **常驻控制台**语义（方案 2，2026-12-29 用户裁决）：只停除宿主以外的后台服务，
 //! 宿主自己不停——外壳页正是它提供的，停了页面即成僵尸。全停靠关窗（`close_behavior = "stop"`）
 //! 或 CLI `rsiotctl stop`。
+//!
+//! 「完全退出」（面板按钮）= 宿主只写一个标记文件（[`request_exit`]），由壳的后台线程消费后
+//! 走关窗全停同一条路径——远程页不能 invoke 自定义命令，文件是本机能测、真机不依赖 IPC 的通道。
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -20,8 +23,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use rsiot_desktop_core::first_run;
 use rsiot_desktop_core::{
-    active_profile, effective_rsiot_base, is_resident, load_config, start_services, stop_services,
-    switch_profile, system_status, ui_snapshot, LauncherConfig, Progress,
+    active_profile, effective_rsiot_base, is_resident, load_config, request_exit, start_services,
+    stop_services, switch_profile, system_status, ui_snapshot, LauncherConfig, Progress,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -150,6 +153,17 @@ async fn stop_handler(State(ctl): State<Ctl>) -> Response {
     spawn_task(ctl, "stop")
 }
 
+/// 面板「完全退出」：只落标记，不停任何服务、不返回任务——真正的全停与退出由壳执行
+///（壳看到标记后 `stop_services(None)` + exit，页面随宿主一起消失是预期）。
+async fn exit_handler(State(ctl): State<Ctl>) -> Response {
+    let cfg = ctl.config_path.clone();
+    match tokio::task::spawn_blocking(move || request_exit(&cfg)).await {
+        Ok(Ok(())) => Json(json!({"status": "accepted"})).into_response(),
+        Ok(Err(error)) => (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
 /// start/stop：互斥（已在跑 → 409），后台 spawn_blocking 跑核心 fn，进度写回 task。
 fn spawn_task(ctl: Ctl, kind: &'static str) -> Response {
     {
@@ -262,6 +276,7 @@ pub fn router(cfg: PathBuf) -> Router {
         .route("/task", get(task_handler))
         .route("/start", post(start_handler))
         .route("/stop", post(stop_handler))
+        .route("/exit", post(exit_handler))
         .route("/profile", post(profile_handler))
         .route("/credentials/dismiss", post(dismiss_credentials_handler))
         .with_state(ctl)

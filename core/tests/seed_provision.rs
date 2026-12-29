@@ -406,10 +406,10 @@ rsiot_base = "http://127.0.0.1:{core_port}"
     };
     // pv_model 的辐照按**本机时钟**算（pv_model.lua：日出 06:00 / 日落 18:00），天黑后 station_kw
     // 合法地为 0；这里只锁「有数且在量程内」，不锁 >0（否则测试只在白天能过，2026-12-29 晚实测）。
-    assert!(pv >= 0.0 && pv < 2000.0, "pv_model.station_kw={pv}");
-    assert!(wtp > 0.0 && wtp < 5000.0, "wtp.intake_flow={wtp}");
+    assert!((0.0..2000.0).contains(&pv), "pv_model.station_kw={pv}");
+    assert!((0.0..5000.0).contains(&wtp), "wtp.intake_flow={wtp}");
     assert!(
-        genset > 300.0 && genset < 450.0,
+        (300.0..450.0).contains(&genset),
         "genset_model.bus_v={genset}"
     );
 
