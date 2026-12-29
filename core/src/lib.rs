@@ -90,6 +90,44 @@ pub struct AppConfig {
     /// 收尾，把原因显示在引导页/CLI 退出码上。
     #[serde(default)]
     pub seed_required: Option<bool>,
+    /// 可选图标（PNG/ICO，相对配置目录或绝对路径）：运行时替换窗口 + 托盘图标。
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// 窗口尺寸（`[app.window]`）。
+    #[serde(default)]
+    pub window: WindowConfig,
+}
+
+/// 窗口尺寸配置（`[app.window]`）：未配置项回落现值。
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct WindowConfig {
+    #[serde(default)]
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub height: Option<f64>,
+    #[serde(default)]
+    pub min_width: Option<f64>,
+    #[serde(default)]
+    pub min_height: Option<f64>,
+}
+
+impl WindowConfig {
+    fn or(value: Option<f64>, default: f64) -> f64 {
+        value.filter(|value| value.is_finite() && *value > 0.0).unwrap_or(default)
+    }
+    pub fn width(&self) -> f64 {
+        Self::or(self.width, 900.0)
+    }
+    pub fn height(&self) -> f64 {
+        Self::or(self.height, 900.0)
+    }
+    pub fn min_width(&self) -> f64 {
+        Self::or(self.min_width, 640.0)
+    }
+    pub fn min_height(&self) -> f64 {
+        Self::or(self.min_height, 560.0)
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -124,6 +162,13 @@ pub struct ServiceConfig {
     /// 是否核心链（required）：核心链随壳自动启；可选程序（如 simulator）默认不启。
     #[serde(default)]
     pub required: Option<bool>,
+    /// 常驻控制台（见 [`is_resident`]）：不进服务列表、不参与「停止全部」。
+    /// 未声明时回落旧启发式（program 文件名以 `webapp-host` 起头）。
+    #[serde(default)]
+    pub resident: Option<bool>,
+    /// profile 切换时若在运行则重启。未声明时回落旧启发式（args 含 `host.toml`）。
+    #[serde(default)]
+    pub reload_on_profile: Option<bool>,
 }
 
 /// 服务目录模板（D9）：随包内置的 program/args/health/timeout/required 默认值，
@@ -153,6 +198,10 @@ pub struct CatalogEntry {
     pub stop_timeout_ms: Option<u64>,
     #[serde(default)]
     pub required: Option<bool>,
+    #[serde(default)]
+    pub resident: Option<bool>,
+    #[serde(default)]
+    pub reload_on_profile: Option<bool>,
     /// 模板开关（默认 true）；false = 禁用，引用它的实例会在加载时报错。
     #[serde(default = "default_true")]
     pub enabled: bool,
@@ -622,6 +671,12 @@ fn apply_template(service: &mut ServiceConfig, entry: &CatalogEntry) {
     if service.required.is_none() {
         service.required = entry.required;
     }
+    if service.resident.is_none() {
+        service.resident = entry.resident;
+    }
+    if service.reload_on_profile.is_none() {
+        service.reload_on_profile = entry.reload_on_profile;
+    }
 }
 
 /// `catalog` 命令/诊断用视图：模板名、是否启用、程序、引用它的实例。
@@ -693,11 +748,11 @@ pub fn active_profile(
     config: &LauncherConfig,
 ) -> Result<Option<String>, String> {
     let state = fs::read_to_string(profile_state_path(config_path, config)).ok();
-    active_profile_with(
-        config,
-        std::env::var(PROFILE_ENV).ok().as_deref(),
-        state.as_deref(),
-    )
+    // 新名 DESKTOP_PROFILE 优先，旧名 RSIOT_DESKTOP_PROFILE 兼容一个周期。
+    let env = std::env::var("DESKTOP_PROFILE")
+        .or_else(|_| std::env::var(PROFILE_ENV))
+        .ok();
+    active_profile_with(config, env.as_deref(), state.as_deref())
 }
 
 fn profile_config<'a>(
@@ -1139,10 +1194,13 @@ pub fn resolve_config_path(explicit: Option<&Path>, prefer_cwd: bool) -> Result<
     if let Some(path) = explicit {
         return absolute_existing(path);
     }
-    if let Ok(value) = std::env::var("RSIOT_DESKTOP_CONFIG") {
-        if !value.trim().is_empty() {
-            return absolute_existing(Path::new(value.trim()));
-        }
+    // 新名 DESKTOP_CONSOLE_CONFIG 优先，旧名 RSIOT_DESKTOP_CONFIG 兼容一个周期。
+    let from_env = ["DESKTOP_CONSOLE_CONFIG", "RSIOT_DESKTOP_CONFIG"]
+        .into_iter()
+        .find_map(|name| std::env::var(name).ok())
+        .filter(|value| !value.trim().is_empty());
+    if let Some(value) = from_env {
+        return absolute_existing(Path::new(value.trim()));
     }
     if prefer_cwd {
         if let Ok(cwd) = std::env::current_dir() {
@@ -1167,7 +1225,7 @@ pub fn resolve_config_path(explicit: Option<&Path>, prefer_cwd: bool) -> Result<
         dir = current.parent().map(Path::to_path_buf);
     }
     Err(
-        "未找到 console.toml（放在当前目录或 exe 同目录/上级目录，或设置 RSIOT_DESKTOP_CONFIG）"
+        "未找到 console.toml（放在当前目录或 exe 同目录/上级目录，或设置 DESKTOP_CONSOLE_CONFIG）"
             .to_string(),
     )
 }
@@ -1308,10 +1366,20 @@ pub(crate) fn resolve_program(config_path: &Path, raw: &str) -> PathBuf {
 /// 所以宿主是常驻控制台：不进服务列表、不参与「停止全部」。要全部停止只有两条路：
 /// 关窗（`[app] close_behavior = "stop"`，壳按拓扑逆序停完再 exit）或 CLI `rsiotctl stop`。
 pub fn is_resident(service: &ServiceConfig) -> bool {
-    Path::new(service.program.trim())
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .is_some_and(|stem| stem.starts_with("webapp-host"))
+    service.resident.unwrap_or_else(|| {
+        Path::new(service.program.trim())
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|stem| stem.starts_with("webapp-host"))
+    })
+}
+
+/// profile 切换时是否需要重启该服务（它消费随 profile 变化的配置，如宿主的上游覆盖）。
+/// 显式 `reload_on_profile` 优先；未声明时回落旧启发式（args 含 `host.toml`）。
+pub fn reloads_on_profile(service: &ServiceConfig) -> bool {
+    service
+        .reload_on_profile
+        .unwrap_or_else(|| service.args.iter().any(|arg| arg.contains("host.toml")))
 }
 
 /// 「完全退出」信号文件（`<state_dir>/exit.requested`）。
