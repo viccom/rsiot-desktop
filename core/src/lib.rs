@@ -2147,9 +2147,23 @@ pub fn start_services(
         }
         emit(progress, "init", message, false);
         Some(outcome.data_dir)
+    } else if paths::needs_data_dir(config_path, &config) {
+        // 通用形态：有钩子或 `{data_dir}` 占位符时解析并创建数据目录（惰性，不强制写用户目录）。
+        let dir = paths::data_dir(config_path, &config)?;
+        fs::create_dir_all(&dir)
+            .map_err(|error| format!("创建数据目录 {} 失败：{error}", dir.display()))?;
+        Some(dir)
     } else {
         None
     };
+    // 外部钩子：pre_start（required 失败 → 不启动任何服务）。
+    hooks::run_stage(
+        config_path,
+        &config,
+        hooks::HookStage::PreStart,
+        data_dir.as_deref(),
+        progress,
+    )?;
     let order = topo_order(&config)?;
     let state_path = state_path(config_path, &config);
     let mut state = load_state(&state_path);
@@ -2268,6 +2282,14 @@ pub fn start_services(
             )?;
         }
     }
+    // 外部钩子：post_start（服务全部就绪后；required 失败 → Err，已启动的服务保持运行）。
+    hooks::run_stage(
+        config_path,
+        &config,
+        hooks::HookStage::PostStart,
+        data_dir.as_deref(),
+        progress,
+    )?;
     Ok(())
 }
 
@@ -2466,6 +2488,19 @@ pub fn stop_services(
     let config = load_config(config_path)?;
     let _lock = OrchestratorLock::acquire(config_path, &config)?;
     let selected = selected_ids(&config, requested, false)?;
+    // 外部钩子：pre_stop（required 失败 → 中止停止）。有钩子才解析数据目录。
+    let data_dir = if config.hooks.is_empty() {
+        None
+    } else {
+        paths::data_dir(config_path, &config).ok()
+    };
+    hooks::run_stage(
+        config_path,
+        &config,
+        hooks::HookStage::PreStop,
+        data_dir.as_deref(),
+        progress,
+    )?;
     let mut order = topo_order(&config)?;
     order.reverse();
     let state_path = state_path(config_path, &config);
@@ -2504,6 +2539,14 @@ pub fn stop_services(
             false,
         );
     }
+    // 外部钩子：post_stop（服务全部停止后）。
+    hooks::run_stage(
+        config_path,
+        &config,
+        hooks::HookStage::PostStop,
+        data_dir.as_deref(),
+        progress,
+    )?;
     Ok(())
 }
 
