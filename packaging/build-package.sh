@@ -17,7 +17,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WORKSPACE="$(cd "$ROOT/.." && pwd)"
+WORKSPACE="${RSIOT_WORKSPACE:-$(cd "$ROOT/.." && pwd)}"
 PLATFORM="linux"
 OUT=""
 ZIP=0
@@ -148,7 +148,7 @@ PY
 fi
 # 仿真器演示模型：九屏行业场景（7 因果设备 / Modbus+OPC UA+IEC104 从站）——HMI 九屏画面的数据源。
 # 归 simulator/ 子目录（plant + scripts 同住；console.toml 的 simulator cwd 指向它）。
-# 原样拷贝（rest.bind 已是 21030 = console.toml 的 simulator_base；从站端口 25020/24840/24104 与
+# 原样拷贝（rest.bind 已是 21030 = console.toml 的 host.upstreams.sim；从站端口 25020/24840/24104 与
 # seed/ninescreen 的实例 endpoint 逐点对齐）。**不要**对全文 bind 做端口改写——那会把 Modbus
 # 从站也改成 21030 与 REST 撞车（2026-12-29 审查发现）；端口漂移在这里断言失败。
 SIM_EXAMPLES="$SIM_REPO/examples"
@@ -159,7 +159,7 @@ if [[ -n "$SIMULATOR_BIN" ]]; then
   mkdir -p "$PKG/simulator/scripts"
   cp "$DEMO_PLANT" "$PKG/simulator/plant.demo.yaml"
   grep -q 'rest: { enabled: true, bind: "127.0.0.1:21030"' "$PKG/simulator/plant.demo.yaml" \
-    || { echo "simulator/plant.demo.yaml 的 rest.bind 不是 127.0.0.1:21030（与 console.toml simulator_base 不一致）" >&2; exit 1; }
+    || { echo "simulator/plant.demo.yaml 的 rest.bind 不是 127.0.0.1:21030（与 console.toml host.upstreams.sim 不一致）" >&2; exit 1; }
   for lua in "${DEMO_SCRIPTS[@]}"; do
     [[ -f "$SIM_EXAMPLES/scripts/$lua.lua" ]] || { echo "缺少演示脚本 $SIM_EXAMPLES/scripts/$lua.lua" >&2; exit 1; }
     cp "$SIM_EXAMPLES/scripts/$lua.lua" "$PKG/simulator/scripts/"
@@ -271,7 +271,7 @@ PY
   echo "inputs: RSIOT_BIN=$RSIOT_BIN SIMULATOR_BIN=${SIMULATOR_BIN:-<none>} SHELL_BIN=${SHELL_BIN:-<none>}"
   echo "simulator features: $SIMULATOR_FEATURES（打包期已静态核对 ⊇ simulator/plant.demo.yaml 所需；Windows 运行期自检：bin\\simulator.exe check simulator\\plant.demo.yaml）"
   echo "simulator demo: simulator/plant.demo.yaml <- simulator-v2/examples/plant-demo-ninescreen.yaml (7 devices; rest 21030; slaves modbus 25020 / opcua 24840 / iec104 24104) + simulator/scripts/{plant_demo,pv_model,genset_model,meters_model,vsd_model,packaging_model,wtp}.lua"
-  echo "layout: root exe = rsiot-desktop only; bin/ = rsiotctl webapp-host rs-iot simulator; close_behavior = stop（关窗全停）；面板「停止全部」只停后台（宿主常驻）"
+  echo "layout: root exe = rsiot-desktop only; bin/ = rsiotctl webapp-host rsiot-init rs-iot simulator; close_behavior = tray（× 最小化到托盘；全停靠托盘/面板「完全退出」/rsiotctl stop）；面板「停止全部」只停后台（宿主常驻）"
   echo "demo seed: $SEED_SUMMARY <- packaging/gen-seed.sh"
   echo "rs-iot features: ${RSIOT_FEATURES:-<未声明；见调用方构建命令>}"
   echo "web/: admin=$(git_of "$WORKSPACE/rs-iot") hmi=$(git_of "$WORKSPACE/hmi-studio-v2") sim=$(git_of "$SIM_REPO") (sync $(date -r "$ROOT/web/sim/index.html" +%Y-%m-%d))"
