@@ -7,6 +7,7 @@
 pub mod credentials;
 pub mod first_run;
 pub mod loopback_http;
+pub mod net;
 pub mod paths;
 pub mod provision;
 pub mod web_origin;
