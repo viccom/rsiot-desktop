@@ -14,7 +14,8 @@ rsiot-desktop 便携包（Windows x64）
        rsiotctl demo          手动（重）播种演示工程：只补缺不覆盖，核心须在运行
        rsiotctl profile remote    切到远端核心（跳过本地 rs-iot；远端不播种）
        rsiotctl stop          停止全部
-   关闭壳窗口默认不停后台服务（keep）；要退出时请点壳上的「停止全部」或 rsiotctl stop。
+   关闭壳窗口默认不停后台服务（keep）；要彻底退出请用 rsiotctl stop（停全部，含 Web 宿主）。
+   壳上「服务」抽屉的「停止全部」停 rs-iot 核心与仿真器、**保留 Web 宿主**（否则页面失联）。
 
 系统要求
 --------
