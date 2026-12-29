@@ -183,3 +183,45 @@ fn placeholders_expand_data_config_state_log_and_keep_unknown() {
     assert_eq!(paths::expand("{data_dir}/x", &ctx), "{data_dir}/x");
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// 多适配包并存：Tauri 应用标识按 `[app].id` 派生（`net.iotgit.<id>`），
+/// 单实例互斥量 / WebView2 用户数据目录 / 窗口状态文件都随之按包分开（2026-12-30）。
+#[test]
+fn runtime_app_identifier_maps_adapter_ids_to_distinct_tauri_identifiers() {
+    // 两个现役适配包：rsiot-desktop 必须与 tauri.conf.json 的编译期默认值逐字相同（旧包身份不变）
+    assert_eq!(
+        paths::runtime_app_identifier(Some("rsiot-desktop")).as_deref(),
+        Some("net.iotgit.rsiot-desktop")
+    );
+    assert_eq!(
+        paths::runtime_app_identifier(Some("simv2-demo-desktop")).as_deref(),
+        Some("net.iotgit.simv2-demo-desktop")
+    );
+    assert_eq!(
+        paths::runtime_app_identifier(Some("  demo  ")).as_deref(),
+        Some("net.iotgit.demo"),
+        "两端空白忽略"
+    );
+    assert_eq!(
+        paths::runtime_app_identifier(Some("acme.tool")).as_deref(),
+        Some("net.iotgit.acme.tool"),
+        "带点的 id 原样进入命名空间后"
+    );
+    // 缺省或非法 → None（壳保留编译期默认标识，不生成奇怪的互斥量 / D-Bus 名）
+    for bad in [
+        None,
+        Some(""),
+        Some("   "),
+        Some("1abc"),
+        Some("-abc"),
+        Some("a/b"),
+        Some("a b"),
+        Some("a..b"),
+        Some("a."),
+        Some(".a"),
+        Some("a_b"),
+        Some("中文"),
+    ] {
+        assert_eq!(paths::runtime_app_identifier(bad), None, "{bad:?} 应不可用");
+    }
+}

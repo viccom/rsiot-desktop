@@ -159,6 +159,13 @@ src = "demo:web/"
 dst = "web/"
 ```
 
+多个适配包**并存**（2026-12-30）：壳的 Tauri 应用标识由适配包的 `[app].id` 派生
+（`net.iotgit.<app.id>`，壳启动时用 `Context::config_mut().identifier` 改写）——于是每个包的
+**单实例互斥量、WebView2 用户数据目录、窗口状态文件**各自独立，两套系统可以同时运行；
+每个包内部仍是单实例（同一包二次双击只会聚焦自己的窗口）。`[app].id` 缺省时保留
+`tauri.conf.json` 的编译期默认值；`rsiot-desktop` 的派生值与默认值逐字相同（旧包身份不变）。
+`webapp-host/tests/adapter_configs.rs` 锁定「各适配包 id 不同且可派生」。
+
 新接一个系统（不改基座代码）：
 
 1. `mkdir adapters/<id>`，写 `console.toml`（服务 + 宿主路由 + 导航入口 + 窗口文案）；

@@ -563,6 +563,22 @@ pub fn run() {
     let _ = CLOSE_BEHAVIOR.set(behavior);
     let ui = startup_ui();
 
+    // 一套壳服务多个适配包：应用标识按 console.toml 的 [app].id 派生（net.iotgit.<id>）。
+    // Tauri 的单实例互斥量、WebView2 用户数据目录、窗口状态文件都按 identifier 区分——
+    // 用编译期写死的值会让第二个包启动即命中第一个包的互斥量（两套系统不能同时运行，2026-12-30 实测）。
+    // 必须在 .build(context) 之前改：单实例插件在 setup 阶段才读 app.config().identifier。
+    let mut context = tauri::generate_context!();
+    if let Some(identifier) = resolve_config_path(None, false)
+        .ok()
+        .and_then(|path| load_config(&path).ok())
+        .and_then(|config| {
+            rsiot_desktop_core::paths::runtime_app_identifier(config.app.id.as_deref())
+        })
+    {
+        eprintln!("[rsiot-desktop] 应用标识 {identifier}（按 console.toml 的 [app].id 派生）");
+        context.config_mut().identifier = identifier;
+    }
+
     tauri::Builder::default()
         // single-instance must be registered first: a second launch focuses
         // the existing window instead of racing a second orchestrator.
@@ -635,7 +651,7 @@ pub fn run() {
             spawn_exit_watcher(app.handle().clone());
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to build desktop console")
         .run(|app, event| {
             let tauri::RunEvent::WindowEvent {

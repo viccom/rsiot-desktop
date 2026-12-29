@@ -71,6 +71,40 @@ pub fn app_id(config: &LauncherConfig) -> &str {
         .unwrap_or(DEFAULT_APP_ID)
 }
 
+/// 运行时 Tauri 应用标识的命名空间前缀（`net.iotgit.<[app].id>`）。
+pub const RUNTIME_IDENTIFIER_PREFIX: &str = "net.iotgit";
+
+/// 由 `[app].id` 派生 Tauri 应用标识（`net.iotgit.<id>`）；缺省或非法 → `None`（保留编译期默认）。
+///
+/// 为什么要有它（2026-12-30 实测：两个包无法同时运行）：一套壳二进制打包多个适配包
+/// （rs-iot 演示 `rsiot-desktop` / simulator-v2 演示 `simv2-demo-desktop`），而 Tauri 的
+/// **单实例互斥量**（tauri-plugin-single-instance 的 windows.rs 按 `app.config().identifier`
+/// 建命名互斥量与事件窗口）、**WebView2 用户数据目录**（`app_local_data_dir =
+/// local_data_dir/<identifier>`）、**窗口状态文件**（`app_config_dir/<identifier>`）全都按
+/// `identifier` 区分。`tauri.conf.json` 里写死的 `net.iotgit.rsiot-desktop` 会让第二个包启动即
+/// 命中第一个包的互斥量、把参数转过去后自己退出。所以壳在构建 app 之前用
+/// `Context::config_mut().identifier` 改成按包的值（单实例插件在 setup 阶段才读它，改在这里来得及）。
+///
+/// - 兼容：`rsiot-desktop` → `net.iotgit.rsiot-desktop`，与编译期默认值逐字相同（旧包的
+///   WebView2 目录 / 窗口状态 / 单实例身份不变）；`[app].id` 缺省/空 → `None`；
+/// - 约束（Tauri identifier 字符集 + D-Bus 总线名规则）：`.` 分段、每段以 ASCII 字母开头，
+///   段内只允许 ASCII 字母数字与 `-`。
+pub fn runtime_app_identifier(app_id: Option<&str>) -> Option<String> {
+    let id = app_id?.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let valid = id.split('.').all(|segment| {
+        let mut chars = segment.chars();
+        matches!(chars.next(), Some(first) if first.is_ascii_alphabetic())
+            && chars.all(|c| c.is_ascii_alphanumeric() || c == '-')
+    });
+    if !valid {
+        return None;
+    }
+    Some(format!("{RUNTIME_IDENTIFIER_PREFIX}.{id}"))
+}
+
 /// 解析数据目录（可注入用户数据根目录，便于测试）：
 /// 1. `[app].data_dir` 非空 → 相对配置目录或绝对路径；
 /// 2. 配置目录存在 `portable.marker` → `<config_dir>/data`；

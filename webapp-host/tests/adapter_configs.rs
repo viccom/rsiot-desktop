@@ -202,3 +202,51 @@ fn every_web_entry_is_routable_by_the_host() {
         }
     }
 }
+
+/// 多适配包并存的身份约束（2026-12-30：两套系统因共用 Tauri identifier 无法同时运行）：
+/// 每个适配包必须显式声明 `[app].id`，且派生的 Tauri 应用标识互不相同——否则两个包共用
+/// 单实例互斥量（第二个包启动即被挡掉）、WebView2 用户数据目录与窗口状态文件。
+/// rs-iot 演示包的标识必须与 `tauri.conf.json` 的编译期默认值逐字相同（旧包的数据目录 / 身份不变）。
+#[test]
+fn adapter_app_ids_map_to_distinct_tauri_identifiers() {
+    let mut identifiers = std::collections::BTreeMap::new();
+    for path in adapter_configs() {
+        let config = load_config(&path).unwrap();
+        let id = config.app.id.as_deref().unwrap_or_else(|| {
+            panic!(
+                "{}：适配包须显式声明 [app].id（Tauri 应用标识按它派生）",
+                path.display()
+            )
+        });
+        let identifier = rsiot_desktop_core::paths::runtime_app_identifier(Some(id))
+            .unwrap_or_else(|| {
+                panic!(
+                    "{}：[app].id = {id:?} 不能派生 Tauri 应用标识",
+                    path.display()
+                )
+            });
+        if let Some(previous) = identifiers.insert(identifier.clone(), path.clone()) {
+            panic!(
+                "Tauri 应用标识重复：{identifier}（{} 与 {}）——两个包不能同时运行",
+                previous.display(),
+                path.display()
+            );
+        }
+    }
+    assert!(!identifiers.is_empty());
+    let tauri_conf = std::fs::read_to_string(repo_root().join("src-tauri/tauri.conf.json"))
+        .expect("读 src-tauri/tauri.conf.json");
+    let default_identifier = serde_json::from_str::<serde_json::Value>(&tauri_conf).unwrap()
+        ["identifier"]
+        .as_str()
+        .expect("tauri.conf.json 缺 identifier")
+        .to_string();
+    let rsiot = identifiers.get(&default_identifier).unwrap_or_else(|| {
+        panic!("没有适配包派生到编译期默认标识 {default_identifier}（现有：{identifiers:?}）")
+    });
+    assert!(
+        rsiot.ends_with("packaging/console.toml"),
+        "编译期默认标识应由 rs-iot 演示包沿用（它的旧数据目录/单实例身份不能变）：{}",
+        rsiot.display()
+    );
+}
