@@ -275,8 +275,13 @@ connection refused。用户面对一个看起来正常、实际全死的界面�
   CLI `rsiotctl stop` 三服务全停、7 端口全释放。
 - **5 轮复测 10/10**（每轮冷启动 + 「面板停止 → 半存活 → 重启」）：rc=0、三服务健康、7/7 设备有数、
   9 画面、IEC104 设备数据龄 0.2–0.8s；半存活态 host=(True,True) rsiot/sim=(False,False)，重启后整链回来。
-- Windows 壳：`src-tauri` 本轮**零 Rust 改动**，仅因内嵌 `app.js` 变化重编（`build-tauri-windows.sh`）。
-  打包门禁与真机待验项见 10.5。
+- Windows 壳：`src-tauri` 本轮**零 Rust 改动**，仅因内嵌 `app.js` 变化重编（`build-tauri-windows.sh`，
+  2m31s）。内嵌证据：lib crate dep-info 列出 `app.js` 为依赖、lib 重编时刻晚于 `app.js`（Tauri 资产 brotli
+  压缩，明文 grep 不可用）。
+- Windows 包（`--platform windows --zip`，全采集档 simulator，DMP token 注入）：门禁 **23 ok / 0 FAIL**，
+  含「包根唯一可执行 = rsiot-desktop.exe」；zip 36M、`unzip -t` 无错。交付
+  `dist/rsiot-desktop/20261229-eceae55-resident-console/`，旧版 `…-7484598-bootfix-stophttp` 已按约定删除。
+  真机待验项见 10.5。
 
 ### 10.4 顺手修的三个预存在缺陷（披露，均非本轮引入）
 
