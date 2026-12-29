@@ -160,31 +160,122 @@ pub struct WebEntryConfig {
     pub default: bool,
 }
 
-/// 单口同源宿主（webapp-host）挂载点：`前缀 -> 目录`。
+/// 反代匹配方式：`prefix`（默认，按路径段边界前缀）或 `exact`（精确路径）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ProxyMatch {
+    #[default]
+    Prefix,
+    Exact,
+}
+
+fn default_index() -> String {
+    "index.html".to_string()
+}
+
+/// 静态挂载（`[[host.static]]`）：`mount` 最长前缀 → 目录。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaticMount {
+    pub mount: String,
+    pub dir: String,
+    #[serde(default)]
+    pub spa: bool,
+    #[serde(default = "default_index")]
+    pub index: String,
+}
+
+/// 反代规则（`[[host.proxy]]`）。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProxyRule {
+    pub mount: String,
+    /// `prefix`（缺省）或 `exact`。
+    #[serde(rename = "match", default)]
+    pub match_kind: ProxyMatch,
+    pub upstream: String,
+    /// 仅 prefix：从匹配路径剥掉的前缀（缺省 = mount；必须是 mount 的边界前缀）。
+    #[serde(default)]
+    pub strip: Option<String>,
+    /// 仅 prefix：剥前缀后补回的前缀（缺省空）。
+    #[serde(default)]
+    pub add_prefix: Option<String>,
+    /// 仅 exact：精确转发的上游路径（必填）。
+    #[serde(default)]
+    pub target: Option<String>,
+    /// 预留：WebSocket 代理（尚未实现）。
+    #[serde(default)]
+    pub websocket: Option<bool>,
+}
+
+/// 单口同源宿主（webapp-host）配置。
+///
+/// v2：`upstreams` / `[[static]]` / `[[proxy]]` / `api_prefixes` 为声明式路由表。
+/// 旧字段（`rsiot_base` / `simulator_base` / `mounts`）仍在结构里做加载期兼容翻译
+/// （[`normalize_legacy_host`]），路由引擎只认 v2 字段。
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct HostConfig {
     #[serde(default)]
     pub listen: Option<String>,
+    // ---- 旧字段（兼容翻译用，P5 清理） ----
     #[serde(default)]
     pub rsiot_base: Option<String>,
     #[serde(default)]
     pub simulator_base: Option<String>,
-    /// 挂载点：admin/hmi/sim/shell 等逻辑名 → 目录（相对本配置文件）。
+    /// 旧挂载点：admin/hmi/sim/shell 等逻辑名 → 目录（相对本配置文件）。
     #[serde(default)]
     pub mounts: BTreeMap<String, String>,
+    // ---- v2 ----
+    /// 未命中反代的 API 命名空间前缀（缺省 `["/api"]`）→ 404，不回落 SPA。
+    #[serde(default)]
+    pub api_prefixes: Vec<String>,
+    /// 命名上游表：名字 → http(s):// 基址。
+    #[serde(default)]
+    pub upstreams: BTreeMap<String, String>,
+    /// 静态挂载（TOML 段名 `[[host.static]]`）。
+    #[serde(rename = "static", default)]
+    pub static_mounts: Vec<StaticMount>,
+    /// 反代规则（TOML 段名 `[[host.proxy]]`）。
+    #[serde(rename = "proxy", default)]
+    pub proxies: Vec<ProxyRule>,
 }
 
 /// profile：本地/远程核心切换（D6）。
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ProfileConfig {
-    /// 该 profile 下宿主反代的核心基址（覆盖 `[host].rsiot_base`，写入 host.toml）。
+    /// 旧字段：该 profile 下宿主反代的核心基址（兼容翻译为 `upstreams.core`）。
     #[serde(default)]
     pub rsiot_base: Option<String>,
     /// 该 profile 下跳过的服务 id（如 remote 跳过本地核心 `rsiot`）。
     #[serde(default)]
     pub skip: Vec<String>,
+    /// 该 profile 下对 `[host.upstreams]` 的覆盖（只能覆盖已定义的名字）。
+    #[serde(default)]
+    pub upstreams: BTreeMap<String, String>,
+}
+
+/// 桌面壳网页顶栏（外壳页）配置（`[shell]`）。
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct ShellConfig {
+    /// 外壳页资产目录（相对 console.toml 或绝对路径；缺省 `shell`）。
+    #[serde(default)]
+    pub dir: Option<String>,
+    #[serde(default)]
+    pub show_title: Option<bool>,
+    #[serde(default)]
+    pub show_nav: Option<bool>,
+    #[serde(default)]
+    pub show_profile: Option<bool>,
+    #[serde(default)]
+    pub show_services: Option<bool>,
+    #[serde(default)]
+    pub show_exit: Option<bool>,
+    /// 顶栏/托盘文案覆盖（key 见设计 §6.3）。
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
@@ -202,6 +293,9 @@ pub struct LauncherConfig {
     /// 单口同源宿主配置（webapp-host 读取）。
     #[serde(default)]
     pub host: HostConfig,
+    /// 桌面壳网页顶栏配置（外壳页开关与文案）。
+    #[serde(default)]
+    pub shell: ShellConfig,
     /// 命名 profile（local/remote 等）。
     #[serde(default)]
     pub profile: BTreeMap<String, ProfileConfig>,
@@ -332,9 +426,98 @@ pub fn load_config(path: &Path) -> Result<LauncherConfig, String> {
         .map_err(|error| format!("读取配置 {} 失败：{error}", path.display()))?;
     let mut config: LauncherConfig = toml::from_str(&text)
         .map_err(|error| format!("解析配置 {} 失败：{error}", path.display()))?;
+    normalize_legacy_host(&mut config);
     resolve_catalog(&mut config)?;
     validate_config(&config)?;
     Ok(config)
+}
+
+/// 旧宿主配置（`rsiot_base` / `simulator_base` / `mounts` / `profile.*.rsiot_base`）
+/// 在加载期翻译成 v2 路由表（`upstreams` / `static` / `proxy`），让旧 `console.toml`
+/// 与首启生成的 `host.toml` 继续可用；路由引擎只认 v2 字段。
+fn normalize_legacy_host(config: &mut LauncherConfig) {
+    let host = &mut config.host;
+    let legacy = host.upstreams.is_empty()
+        && host.static_mounts.is_empty()
+        && host.proxies.is_empty()
+        && (host.rsiot_base.is_some()
+            || host.simulator_base.is_some()
+            || !host.mounts.is_empty());
+    if legacy {
+        let core_base = host
+            .rsiot_base
+            .clone()
+            .filter(|base| !base.trim().is_empty())
+            .unwrap_or_else(|| "http://127.0.0.1:21000".to_string());
+        let sim_base = host
+            .simulator_base
+            .clone()
+            .filter(|base| !base.trim().is_empty())
+            .unwrap_or_else(|| "http://127.0.0.1:21030".to_string());
+        host.upstreams.insert("core".to_string(), core_base);
+        host.upstreams.insert("sim".to_string(), sim_base);
+        let mounts = host.mounts.clone();
+        for (key, mount) in [("admin", "/"), ("hmi", "/hmi"), ("sim", "/sim")] {
+            if let Some(dir) = mounts.get(key).filter(|dir| !dir.trim().is_empty()) {
+                host.static_mounts.push(StaticMount {
+                    mount: mount.to_string(),
+                    dir: dir.clone(),
+                    spa: true,
+                    index: default_index(),
+                });
+            }
+        }
+        if let Some(shell) = mounts.get("shell").filter(|dir| !dir.trim().is_empty()) {
+            if config.shell.dir.is_none() {
+                config.shell.dir = Some(shell.clone());
+            }
+        }
+        host.proxies = vec![
+            ProxyRule {
+                mount: "/api/rsiot".to_string(),
+                match_kind: ProxyMatch::Prefix,
+                upstream: "core".to_string(),
+                strip: Some("/api/rsiot".to_string()),
+                add_prefix: None,
+                target: None,
+                websocket: None,
+            },
+            ProxyRule {
+                mount: "/api/gw/login".to_string(),
+                match_kind: ProxyMatch::Exact,
+                upstream: "core".to_string(),
+                strip: None,
+                add_prefix: None,
+                target: Some("/api/v1/user/login".to_string()),
+                websocket: None,
+            },
+            ProxyRule {
+                mount: "/api/sim".to_string(),
+                match_kind: ProxyMatch::Prefix,
+                upstream: "sim".to_string(),
+                strip: Some("/api/sim".to_string()),
+                add_prefix: Some("/api/v1".to_string()),
+                target: None,
+                websocket: None,
+            },
+        ];
+    }
+    if host.api_prefixes.is_empty() {
+        host.api_prefixes.push("/api".to_string());
+    }
+    // profile 的旧 `rsiot_base` 只有在宿主确实定义了 `core` 上游时才翻译为覆盖项
+    // （无 `[host]` 的最小配置仍由 `effective_rsiot_base` 的旧路径处理）。
+    if config.host.upstreams.contains_key("core") {
+        for profile in config.profile.values_mut() {
+            if let Some(base) = profile
+                .rsiot_base
+                .clone()
+                .filter(|base| !base.trim().is_empty())
+            {
+                profile.upstreams.entry("core".to_string()).or_insert(base);
+            }
+        }
+    }
 }
 
 /// 把 `[[services]].template` 引用的 catalog 模板合并进实例（D9）。
@@ -515,11 +698,36 @@ pub fn skipped_services(config: &LauncherConfig, profile: Option<&str>) -> BTree
         .unwrap_or_default()
 }
 
-/// 生效的核心基址：profile 覆盖 > `[host].rsiot_base` > 内置默认。
+/// 生效上游表：`[host.upstreams]` 叠加活动 profile 的 `upstreams` 覆盖。
+pub fn effective_upstreams(
+    config: &LauncherConfig,
+    profile: Option<&str>,
+) -> BTreeMap<String, String> {
+    let mut map = config.host.upstreams.clone();
+    if let Some(overrides) = profile_config(config, profile).map(|profile| &profile.upstreams) {
+        for (name, base) in overrides {
+            map.insert(name.clone(), base.clone());
+        }
+    }
+    map
+}
+
+/// 生效的核心基址（兼容旧调用）：profile 覆盖 > `[host].rsiot_base` > 内置默认；
+/// v2 配置回落 `upstreams["core"]`（含 profile 覆盖）。
 pub fn effective_rsiot_base(config: &LauncherConfig, profile: Option<&str>) -> String {
     profile_config(config, profile)
-        .and_then(|profile| profile.rsiot_base.clone())
+        .and_then(|profile| {
+            profile
+                .rsiot_base
+                .clone()
+                .or_else(|| profile.upstreams.get("core").cloned())
+        })
         .or_else(|| config.host.rsiot_base.clone())
+        .or_else(|| {
+            effective_upstreams(config, profile)
+                .get("core")
+                .cloned()
+        })
         .unwrap_or_else(|| "http://127.0.0.1:21000".to_string())
 }
 
@@ -680,7 +888,17 @@ pub fn validate_config(config: &LauncherConfig) -> Result<(), String> {
                 return Err(format!("profile {name} 跳过不存在的服务 {id}"));
             }
         }
+        for (upstream, base) in &profile.upstreams {
+            if !config.host.upstreams.contains_key(upstream) {
+                return Err(format!(
+                    "profile {name} 的 upstreams 引用了未定义的 upstream {upstream:?}"
+                ));
+            }
+            validate_http_url(base)
+                .map_err(|error| format!("profile {name} 的 upstream {upstream}：{error}"))?;
+        }
     }
+    validate_host_config(config)?;
     if let Some(default) = config
         .app
         .default_profile
@@ -728,6 +946,117 @@ pub fn validate_config(config: &LauncherConfig) -> Result<(), String> {
     }
     if defaults > 1 {
         return Err("web_entries 最多只能有一个 default = true".to_string());
+    }
+    Ok(())
+}
+
+fn validate_mount_boundary(kind: &str, mount: &str) -> Result<(), String> {
+    if mount.is_empty() || !mount.starts_with('/') {
+        return Err(format!("host.{kind} 的 mount 必须以 / 开头：{mount:?}"));
+    }
+    if mount.len() > 1 && mount.ends_with('/') {
+        return Err(format!("host.{kind} 的 mount 不能以 / 结尾：{mount:?}"));
+    }
+    if mount.starts_with("/__") {
+        return Err(format!(
+            "host.{kind} 的 mount 不能占用保留路径 /__：{mount:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// 宿主路由表校验（v2）：上游表、静态挂载、反代规则、API 命名空间、shell.dir。
+fn validate_host_config(config: &LauncherConfig) -> Result<(), String> {
+    let host = &config.host;
+    for prefix in &host.api_prefixes {
+        if !prefix.starts_with('/') {
+            return Err(format!("host.api_prefixes 每项必须以 / 开头：{prefix:?}"));
+        }
+    }
+    for (name, base) in &host.upstreams {
+        validate_id("upstream", name)?;
+        validate_http_url(base).map_err(|error| format!("host.upstreams.{name}：{error}"))?;
+    }
+    let mut static_mounts = BTreeSet::new();
+    for entry in &host.static_mounts {
+        validate_mount_boundary("static", &entry.mount)?;
+        if entry.dir.trim().is_empty() {
+            return Err(format!("host.static {} 的 dir 不能为空", entry.mount));
+        }
+        if entry.index.trim().is_empty() {
+            return Err(format!("host.static {} 的 index 不能为空", entry.mount));
+        }
+        if !static_mounts.insert(entry.mount.clone()) {
+            return Err(format!("host.static mount 重复：{}", entry.mount));
+        }
+    }
+    for rule in &host.proxies {
+        validate_mount_boundary("proxy", &rule.mount)?;
+        if !host.upstreams.contains_key(&rule.upstream) {
+            return Err(format!(
+                "host.proxy {} 的 upstream {:?} 未在 [host.upstreams] 中定义",
+                rule.mount, rule.upstream
+            ));
+        }
+        match rule.match_kind {
+            ProxyMatch::Exact => {
+                let Some(target) = rule.target.as_deref() else {
+                    return Err(format!(
+                        "host.proxy {} 使用 match = \"exact\" 时必须有 target",
+                        rule.mount
+                    ));
+                };
+                if !target.starts_with('/') {
+                    return Err(format!(
+                        "host.proxy {} 的 target 必须以 / 开头：{target:?}",
+                        rule.mount
+                    ));
+                }
+                if rule.strip.is_some() || rule.add_prefix.is_some() {
+                    return Err(format!(
+                        "host.proxy {} 使用 match = \"exact\" 时不能同时设 strip/add_prefix",
+                        rule.mount
+                    ));
+                }
+            }
+            ProxyMatch::Prefix => {
+                if rule.target.is_some() {
+                    return Err(format!(
+                        "host.proxy {} 的 target 仅用于 match = \"exact\"",
+                        rule.mount
+                    ));
+                }
+                if let Some(strip) = rule.strip.as_deref() {
+                    if !strip.starts_with('/') {
+                        return Err(format!(
+                            "host.proxy {} 的 strip 必须以 / 开头：{strip:?}",
+                            rule.mount
+                        ));
+                    }
+                    let boundary =
+                        rule.mount == strip || rule.mount.starts_with(&format!("{strip}/"));
+                    if !boundary {
+                        return Err(format!(
+                            "host.proxy {} 的 strip {strip:?} 不是 mount 的边界前缀",
+                            rule.mount
+                        ));
+                    }
+                }
+                if let Some(add) = rule.add_prefix.as_deref() {
+                    if !add.starts_with('/') || add.ends_with('/') {
+                        return Err(format!(
+                            "host.proxy {} 的 add_prefix 必须以 / 开头且不以 / 结尾：{add:?}",
+                            rule.mount
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(dir) = &config.shell.dir {
+        if dir.trim().is_empty() {
+            return Err("shell.dir 不能为空".to_string());
+        }
     }
     Ok(())
 }
