@@ -17,7 +17,7 @@ use axum::{Json, Router};
 use rsiot_desktop_core::first_run;
 use rsiot_desktop_core::{
     active_profile, effective_rsiot_base, load_config, start_services, stop_services,
-    switch_profile, system_status, ui_snapshot, Progress,
+    switch_profile, system_status, ui_snapshot, LauncherConfig, Progress,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -171,7 +171,20 @@ fn spawn_task(ctl: Ctl, kind: &'static str) -> Response {
             }
         };
         let result = if kind == "stop" {
-            stop_services(&cfg, None, &mut progress)
+            // 宿主托管的外壳页里点「停止全部」：**保留 webapp-host 自身**，否则页面所在的
+            // HTTP 服务被停掉，界面立刻失联、也无法再点「启动」（死锁）。彻底停止（含宿主）
+            // 走 `rsiotctl stop` 或关闭窗口（close_behavior = stop）。
+            match load_config(&cfg) {
+                Ok(config) => {
+                    let targets = stop_target_ids(&config);
+                    if targets.is_empty() {
+                        Ok(())
+                    } else {
+                        stop_services(&cfg, Some(&targets), &mut progress)
+                    }
+                }
+                Err(error) => Err(error),
+            }
         } else {
             start_services(&cfg, None, &mut progress)
         };
@@ -223,6 +236,22 @@ async fn dismiss_credentials_handler(State(ctl): State<Ctl>) -> Response {
     }
 }
 
+/// 「停止全部」的目标服务：除 webapp-host 自身之外的全部服务。
+fn stop_target_ids(config: &LauncherConfig) -> Vec<String> {
+    config
+        .services
+        .iter()
+        .filter(|service| {
+            let stem = Path::new(&service.program)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or("");
+            !stem.starts_with("webapp-host")
+        })
+        .map(|service| service.id.clone())
+        .collect()
+}
+
 /// 控制面路由（宿主挂到 `/__ctl`）。
 pub fn router(cfg: PathBuf) -> Router {
     let ctl: Ctl = Arc::new(ControlState::new(cfg));
@@ -235,4 +264,25 @@ pub fn router(cfg: PathBuf) -> Router {
         .route("/profile", post(profile_handler))
         .route("/credentials/dismiss", post(dismiss_credentials_handler))
         .with_state(ctl)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rsiot_desktop_core::ServiceConfig;
+
+    #[test]
+    fn stop_targets_never_include_webapp_host_itself() {
+        let config = LauncherConfig {
+            services: vec![
+                ServiceConfig { id: "rsiot".into(), program: "bin/rs-iot".into(), ..Default::default() },
+                ServiceConfig { id: "host".into(), program: "webapp-host.exe".into(), ..Default::default() },
+                ServiceConfig { id: "simulator".into(), program: "bin/simulator".into(), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let targets = stop_target_ids(&config);
+        assert_eq!(targets, vec!["rsiot".to_string(), "simulator".to_string()]);
+        assert!(!targets.iter().any(|id| id == "host"));
+    }
 }
