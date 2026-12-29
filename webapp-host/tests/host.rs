@@ -1,6 +1,5 @@
 //! 单口同源宿主行为测试：前缀静态 + SPA fallback + 反代路径映射 + 安全边界。
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -8,7 +7,7 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::Router;
 use tower::ServiceExt;
-use webapp_host::{build_router, HostConfig, HostState};
+use webapp_host::{build_router, HostState};
 
 /// 建临时前端目录（admin/hmi/sim 各一个 index.html + 一个资源文件）。
 fn fixtures() -> PathBuf {
@@ -33,16 +32,26 @@ fn fixtures() -> PathBuf {
 }
 
 fn state_with_bases(dir: PathBuf, rsiot_base: &str, simulator_base: &str) -> Arc<HostState> {
-    let cfg = HostConfig {
-        listen: Some("127.0.0.1:21010".into()),
-        rsiot_base: Some(rsiot_base.into()),
-        simulator_base: Some(simulator_base.into()),
-        mounts: [("admin", "admin"), ("hmi", "hmi"), ("sim", "sim")]
-            .into_iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect(),
-    };
-    HostState::new(&cfg, dir).unwrap()
+    // 旧宿主配置形态（rsiot_base/simulator_base/mounts）：由 core load_config 翻译为 v2 路由表。
+    let config = dir.join("console.toml");
+    std::fs::write(
+        &config,
+        format!(
+            r#"
+[host]
+listen = "127.0.0.1:21010"
+rsiot_base = "{rsiot_base}"
+simulator_base = "{simulator_base}"
+
+[host.mounts]
+admin = "admin"
+hmi = "hmi"
+sim = "sim"
+"#
+        ),
+    )
+    .unwrap();
+    HostState::from_config_path(&config).unwrap()
 }
 
 fn state(dir: PathBuf) -> Arc<HostState> {
@@ -357,19 +366,28 @@ async fn static_etag_304_and_head() {
 
 #[tokio::test]
 async fn absolute_mounts_are_used_as_is_and_relative_follow_config_dir() {
-    // 首启生成的 host.toml 位于 data/，挂载点是绝对路径；包内 console.toml 用相对路径。
+    // 绝对挂载：配置文件放别的目录（base_dir 与挂载目录无关），仍须命中。
     let fixtures = fixtures();
-    let cfg = |mounts: BTreeMap<String, String>| HostConfig {
-        listen: None,
-        rsiot_base: None,
-        simulator_base: None,
-        mounts,
-    };
-    // 绝对挂载：base_dir 故意指到一个不存在的目录，仍须命中
-    let mut mounts = BTreeMap::new();
-    mounts.insert("admin".into(), fixtures.join("admin").display().to_string());
-    mounts.insert("hmi".into(), fixtures.join("hmi").display().to_string());
-    let state = HostState::new(&cfg(mounts), fixtures.join("elsewhere")).unwrap();
+    let elsewhere = fixtures.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let cfg_abs = elsewhere.join("console.toml");
+    std::fs::write(
+        &cfg_abs,
+        format!(
+            r#"
+[host]
+listen = "127.0.0.1:21010"
+
+[host.mounts]
+admin = "{}"
+hmi = "{}"
+"#,
+            fixtures.join("admin").display(),
+            fixtures.join("hmi").display()
+        ),
+    )
+    .unwrap();
+    let state = HostState::from_config_path(&cfg_abs).unwrap();
     let app = build_router(state, vec![], std::path::PathBuf::from("console.toml"));
     let (s, _, b) = get(app.clone(), "/").await;
     assert_eq!(s, StatusCode::OK, "absolute admin mount: {b}");
@@ -378,11 +396,19 @@ async fn absolute_mounts_are_used_as_is_and_relative_follow_config_dir() {
     assert_eq!(s, StatusCode::OK, "absolute hmi mount: {b}");
     assert!(b.contains("HMI"));
 
-    // 相对挂载：按配置文件所在目录（base_dir）解析；未配置的挂载点 404
-    let mut mounts = BTreeMap::new();
-    mounts.insert("admin".into(), fixtures.join("admin").display().to_string());
-    mounts.insert("sim".into(), "sim".into());
-    let state = HostState::new(&cfg(mounts), fixtures.clone()).unwrap();
+    // 相对挂载：按配置文件所在目录解析（v2 声明式）；未配置前缀 → 404
+    let cfg_rel = fixtures.join("console.toml");
+    std::fs::write(
+        &cfg_rel,
+        r#"
+[[host.static]]
+mount = "/sim"
+dir = "sim"
+spa = true
+"#,
+    )
+    .unwrap();
+    let state = HostState::from_config_path(&cfg_rel).unwrap();
     let app = build_router(state, vec![], std::path::PathBuf::from("console.toml"));
     let (s, _, b) = get(app.clone(), "/sim/").await;
     assert_eq!(
@@ -448,7 +474,8 @@ async fn ctl_exit_writes_the_marker_the_shell_consumes() {
         "[app]\ntitle = \"t\"\nstate_dir = \".state\"\n\n[[services]]\nid = \"a\"\nprogram = \"sh\"\n",
     )
     .unwrap();
-    let app = build_router(state(dir.clone()), vec![], config.clone());
+    let state = HostState::from_config_path(&config).unwrap();
+    let app = build_router(state, vec![], config.clone());
     let resp = app
         .oneshot(
             Request::builder()
@@ -494,21 +521,8 @@ fn shell_fixture() -> PathBuf {
 }
 
 fn state_with_shell(dir: PathBuf) -> Arc<HostState> {
-    let cfg = HostConfig {
-        listen: Some("127.0.0.1:21010".into()),
-        rsiot_base: Some("http://127.0.0.1:21000".into()),
-        simulator_base: Some("http://127.0.0.1:21030".into()),
-        mounts: [
-            ("admin", "admin"),
-            ("hmi", "hmi"),
-            ("sim", "sim"),
-            ("shell", "shell"),
-        ]
-        .into_iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect(),
-    };
-    HostState::new(&cfg, dir).unwrap()
+    // console.toml 无 [host] 段：路由表为空，但 [shell].dir 缺省 `shell` 仍按配置目录解析。
+    HostState::from_config_path(&dir.join("console.toml")).unwrap()
 }
 
 /// 高危 1：`/__shell/{*rest}` 曾直接 `dir.join(rest)`，`GET /__shell/../console.toml` 200 返回包根配置。

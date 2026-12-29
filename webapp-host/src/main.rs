@@ -1,7 +1,7 @@
 //! webapp-host 入口：读 `console.toml` 的 `[host]` 段 → 构建路由 → serve。
 use std::path::PathBuf;
 
-use webapp_host::{build_router, read_entries, resolve_config_path, HostConfig, HostState};
+use webapp_host::{build_router, read_entries, resolve_config_path, HostState};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -22,15 +22,9 @@ async fn main() -> anyhow::Result<()> {
         println!("用法: webapp-host [--config] <console.toml>（或设 RSIOT_HOST_CONFIG）");
         return Ok(());
     };
-    let config = HostConfig::load(&cfg_path)?;
-    let base_dir = cfg_path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let listen = config.listen();
     let entries = read_entries(&cfg_path).entries;
-    let state = HostState::new(&config, base_dir)?;
+    let state = HostState::from_config_path(&cfg_path)?;
+    let listen = state.listen.clone();
     // `/__ctl/*` 与顶层外壳页要读 **console.toml**（web_entries/app），不是 --config 那份 host.toml。
     // console.toml 的 [catalog.host] env 把它的绝对路径经 RSIOT_DESKTOP_CONFIG 传进来。
     let control_cfg = std::env::var("RSIOT_DESKTOP_CONFIG")

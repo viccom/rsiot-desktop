@@ -14,8 +14,9 @@
 //! 配置来自 `console.toml`（`[host]` 段，见 `packaging/console.toml`）。
 
 pub mod control;
+pub mod routes;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -33,84 +34,59 @@ use serde::Deserialize;
 /// 上游请求超时（约束「请求上行 + 响应头到达」；响应体流式阶段不设超时，SSE 可长连）。
 const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// 宿主配置（`[host]` 段）。
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct HostConfig {
-    #[serde(default)]
-    pub listen: Option<String>,
-    #[serde(default)]
-    pub rsiot_base: Option<String>,
-    #[serde(default)]
-    pub simulator_base: Option<String>,
-    #[serde(default)]
-    pub mounts: BTreeMap<String, String>,
-}
-
-impl HostConfig {
-    pub fn load(path: &Path) -> anyhow::Result<Self> {
-        let text = std::fs::read_to_string(path)?;
-        let value: toml::Value = toml::from_str(&text)?;
-        let host = value
-            .get("host")
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("missing [host] section in {}", path.display()))?;
-        Ok(host.try_into()?)
-    }
-
-    pub fn listen(&self) -> String {
-        std::env::var("RSIOT_HOST_LISTEN")
-            .ok()
-            .or_else(|| self.listen.clone())
-            .unwrap_or_else(|| "127.0.0.1:21010".into())
-    }
-}
-
+/// 宿主运行时状态：声明式路由表 + 反代客户端 + 本机安全闸核对所需的监听地址。
 #[derive(Clone)]
 pub struct HostState {
     pub base_dir: PathBuf,
-    pub mounts: BTreeMap<String, String>,
-    pub rsiot_base: String,
-    pub simulator_base: String,
+    pub routes: routes::RouteTable,
     /// 实际监听地址（`[host].listen` / `RSIOT_HOST_LISTEN`）：本机安全闸据此核对 `Host`/`Origin`。
     pub listen: String,
     pub client: reqwest::Client,
 }
 
 impl HostState {
-    pub fn new(config: &HostConfig, base_dir: PathBuf) -> anyhow::Result<Arc<Self>> {
+    /// 由已加载的 `LauncherConfig` 构建（活动 profile 已解析，上游覆盖已合并）。
+    pub fn from_launcher_config(
+        config_path: &Path,
+        config: &rsiot_desktop_core::LauncherConfig,
+        profile: Option<&str>,
+    ) -> anyhow::Result<Arc<Self>> {
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(2))
             .build()?;
+        let base_dir = config_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let routes = routes::RouteTable::from_launcher_config(config_path, config, profile);
+        let listen = std::env::var("RSIOT_HOST_LISTEN")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| {
+                config
+                    .host
+                    .listen
+                    .clone()
+                    .filter(|value| !value.trim().is_empty())
+            })
+            .unwrap_or_else(|| "127.0.0.1:21010".to_string());
         Ok(Arc::new(Self {
             base_dir,
-            listen: config.listen(),
-            mounts: config.mounts.clone(),
-            rsiot_base: config
-                .rsiot_base
-                .clone()
-                .unwrap_or_else(|| "http://127.0.0.1:21000".into())
-                .trim_end_matches('/')
-                .to_string(),
-            simulator_base: config
-                .simulator_base
-                .clone()
-                .unwrap_or_else(|| "http://127.0.0.1:21030".into())
-                .trim_end_matches('/')
-                .to_string(),
+            routes,
+            listen,
             client,
         }))
     }
 
-    /// 挂载点解析：绝对路径原样使用（首启生成的 host.toml 即此形态）；相对路径按
-    /// 配置文件所在目录解析（包内 `web/admin` 等）。
-    fn dir(&self, key: &str) -> Option<PathBuf> {
-        let value = self.mounts.get(key)?;
-        let path = PathBuf::from(value);
-        Some(if path.is_absolute() {
-            path
-        } else {
-            self.base_dir.join(value.trim_start_matches('/'))
-        })
+    /// 从配置文件加载（core `load_config` 负责旧字段兼容翻译）并解析活动 profile。
+    pub fn from_config_path(config_path: &Path) -> anyhow::Result<Arc<Self>> {
+        let config =
+            rsiot_desktop_core::load_config(config_path).map_err(|e| anyhow::anyhow!(e))?;
+        let profile = rsiot_desktop_core::active_profile(config_path, &config)
+            .ok()
+            .flatten();
+        Self::from_launcher_config(config_path, &config, profile.as_deref())
     }
 }
 
@@ -300,16 +276,12 @@ fn origin_allowed(origin: &str, listen: &str) -> bool {
         .is_some_and(|authority| host_allowed(authority, listen))
 }
 
-/// `/__shell` 及其资产：`webapp-host/shell/{index.html,app.js,app.css}`（相对 `[host.mounts].shell`
-/// 或包内 `webapp-host/shell`）。资产缺失时退回落盘内嵌简易页。
+/// `/__shell` 及其资产：`[shell].dir`（缺省 `shell`，相对 console.toml）。资产缺失时退回落盘内嵌简易页。
 async fn shell_page(st: Arc<HostState>, req: Request<Body>) -> Response {
-    let dir = st.dir("shell").or_else(|| {
-        let guess = st.base_dir.join("shell");
-        guess.is_dir().then_some(guess)
-    });
-    let Some(dir) = dir else {
+    let dir = st.routes.shell_dir.clone();
+    if !dir.is_dir() {
         return (StatusCode::NOT_FOUND, "shell assets not found").into_response();
-    };
+    }
     let rel = req.uri().path();
     let rel = if rel == "/__shell" {
         "/index.html"
@@ -318,7 +290,7 @@ async fn shell_page(st: Arc<HostState>, req: Request<Body>) -> Response {
     };
     let rel = rel.trim_start_matches('/');
     let rel = if rel.is_empty() { "index.html" } else { rel };
-    // 与 serve_dir 同一道闸：`..`/绝对路径/反斜杠/NUL 一律 400。2026-12-29 审查复现：
+    // 与 serve_static 同一道闸：`..`/绝对路径/反斜杠/NUL 一律 400。2026-12-29 审查复现：
     // `GET /__shell/../console.toml` 曾 200 返回包根配置（含 DMP token 与 admin 口令）。
     if !is_safe_rel(rel) {
         return (StatusCode::BAD_REQUEST, "invalid path").into_response();
@@ -338,7 +310,7 @@ async fn shell_page(st: Arc<HostState>, req: Request<Body>) -> Response {
 }
 
 /// 按路径段边界剥前缀：`/hmi`/`/hmi/x` 命中，`/hmix` 不命中。返回剩余部分（空或 `/...`）。
-fn strip_prefix_boundary<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+pub(crate) fn strip_prefix_boundary<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
     if path == prefix {
         return Some("");
     }
@@ -348,36 +320,28 @@ fn strip_prefix_boundary<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
 
 async fn route(st: Arc<HostState>, req: Request<Body>) -> Response {
     let path = req.uri().path().to_string();
-    if path == "/api/gw/login" {
-        let base = st.rsiot_base.clone();
-        return proxy(st, req, "/api/v1/user/login", &base).await;
+    match st.routes.decide(&path) {
+        routes::RouteDecision::Proxy { base, target } => proxy(st, req, &target, &base).await,
+        routes::RouteDecision::UnknownApi => {
+            (StatusCode::NOT_FOUND, "unknown api prefix").into_response()
+        }
+        routes::RouteDecision::Static {
+            dir,
+            rest,
+            spa,
+            index,
+        } => serve_static(req, &dir, &rest, spa, &index).await,
+        routes::RouteDecision::NotFound => (StatusCode::NOT_FOUND, "not found").into_response(),
     }
-    // 管理台/HMI 契约：前端已带 `/api/v1`（如 /api/rsiot/api/v1/rtdatas），
-    // 宿主只剥 `/api/rsiot` → 直接发核心（与 rsiot-web nest 剥前缀同语义）。
-    if let Some(rest) = strip_prefix_boundary(&path, "/api/rsiot") {
-        let target = if rest.is_empty() { "/" } else { rest };
-        let base = st.rsiot_base.clone();
-        return proxy(st, req, target, &base).await;
-    }
-    // 仿真台副本契约：副本把 `/api/v1` 重定为 `/api/sim`，宿主补回 `/api/v1`。
-    if let Some(rest) = strip_prefix_boundary(&path, "/api/sim") {
-        let target = format!("/api/v1{rest}");
-        let base = st.simulator_base.clone();
-        return proxy(st, req, &target, &base).await;
-    }
-    if path == "/api" || path.starts_with("/api/") {
-        return (StatusCode::NOT_FOUND, "unknown api prefix").into_response();
-    }
-    if let Some(rest) = strip_prefix_boundary(&path, "/hmi") {
-        return serve_dir(st, req, "hmi", rest).await;
-    }
-    if let Some(rest) = strip_prefix_boundary(&path, "/sim") {
-        return serve_dir(st, req, "sim", rest).await;
-    }
-    serve_dir(st, req, "admin", &path).await
 }
 
-async fn serve_dir(st: Arc<HostState>, req: Request<Body>, key: &str, rest: &str) -> Response {
+async fn serve_static(
+    req: Request<Body>,
+    root: &Path,
+    rest: &str,
+    spa: bool,
+    index: &str,
+) -> Response {
     let method = req.method().clone();
     if method != Method::GET && method != Method::HEAD {
         return (
@@ -387,11 +351,11 @@ async fn serve_dir(st: Arc<HostState>, req: Request<Body>, key: &str, rest: &str
         )
             .into_response();
     }
-    let Some(root) = st.dir(key) else {
-        return (StatusCode::NOT_FOUND, format!("mount {key} not configured")).into_response();
-    };
+    if !is_safe_rel(index) || index.contains('/') {
+        return (StatusCode::NOT_FOUND, "invalid index").into_response();
+    }
     let rel = rest.trim_start_matches('/');
-    let rel = if rel.is_empty() { "index.html" } else { rel };
+    let rel = if rel.is_empty() { index } else { rel };
     if !is_safe_rel(rel) {
         return (StatusCode::BAD_REQUEST, "invalid path").into_response();
     }
@@ -405,18 +369,17 @@ async fn serve_dir(st: Arc<HostState>, req: Request<Body>, key: &str, rest: &str
         .next()
         .is_some_and(|last| last.contains('.'))
     {
-        return (StatusCode::NOT_FOUND, format!("{key}: {rel} not found")).into_response();
+        return (StatusCode::NOT_FOUND, format!("{rel} not found")).into_response();
     }
     // SPA fallback：非文件路径回 index.html，交给前端 vue-router / history 路由。
-    let fallback = root.join("index.html");
+    if !spa {
+        return (StatusCode::NOT_FOUND, format!("{rel} not found")).into_response();
+    }
+    let fallback = root.join(index);
     if fallback.is_file() {
         return file_response(&fallback, method == Method::HEAD, req.headers());
     }
-    (
-        StatusCode::NOT_FOUND,
-        format!("{key}: index.html not found"),
-    )
-        .into_response()
+    (StatusCode::NOT_FOUND, format!("{index} not found")).into_response()
 }
 
 /// 相对路径安全：拒绝 `..`、绝对路径、反斜杠与 NUL（防穿越出挂载根）。

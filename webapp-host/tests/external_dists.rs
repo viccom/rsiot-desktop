@@ -4,14 +4,14 @@
 //! （管理台 `/api/rsiot/api/v1`、HMI `/hmi/` base + `/api/rsiot`、仿真器副本
 //! `/sim/assets` + `/api/sim`）。
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
+use rsiot_desktop_core::{HostConfig, LauncherConfig, ProxyMatch, ProxyRule, StaticMount};
 use tower::ServiceExt;
-use webapp_host::{build_router, HostConfig, HostState};
+use webapp_host::{build_router, HostState};
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -21,17 +21,59 @@ fn repo_root() -> PathBuf {
 }
 
 fn real_state() -> Arc<HostState> {
-    let mut mounts = BTreeMap::new();
-    mounts.insert("admin".into(), "web/admin".into());
-    mounts.insert("hmi".into(), "web/hmi".into());
-    mounts.insert("sim".into(), "web/sim".into());
-    let cfg = HostConfig {
-        listen: None,
-        rsiot_base: Some("http://127.0.0.1:21000".into()),
-        simulator_base: Some("http://127.0.0.1:21030".into()),
-        mounts,
+    let mut upstreams = std::collections::BTreeMap::new();
+    upstreams.insert("core".into(), "http://127.0.0.1:21000".into());
+    upstreams.insert("sim".into(), "http://127.0.0.1:21030".into());
+    let static_mount = |mount: &str, dir: &str| StaticMount {
+        mount: mount.into(),
+        dir: dir.into(),
+        spa: true,
+        index: "index.html".into(),
     };
-    HostState::new(&cfg, repo_root()).unwrap()
+    let cfg = LauncherConfig {
+        host: HostConfig {
+            listen: Some("127.0.0.1:21010".into()),
+            api_prefixes: vec!["/api".into()],
+            upstreams,
+            static_mounts: vec![
+                static_mount("/", "web/admin"),
+                static_mount("/hmi", "web/hmi"),
+                static_mount("/sim", "web/sim"),
+            ],
+            proxies: vec![
+                ProxyRule {
+                    mount: "/api/rsiot".into(),
+                    match_kind: ProxyMatch::Prefix,
+                    upstream: "core".into(),
+                    strip: Some("/api/rsiot".into()),
+                    add_prefix: None,
+                    target: None,
+                    websocket: None,
+                },
+                ProxyRule {
+                    mount: "/api/gw/login".into(),
+                    match_kind: ProxyMatch::Exact,
+                    upstream: "core".into(),
+                    strip: None,
+                    add_prefix: None,
+                    target: Some("/api/v1/user/login".into()),
+                    websocket: None,
+                },
+                ProxyRule {
+                    mount: "/api/sim".into(),
+                    match_kind: ProxyMatch::Prefix,
+                    upstream: "sim".into(),
+                    strip: Some("/api/sim".into()),
+                    add_prefix: Some("/api/v1".into()),
+                    target: None,
+                    websocket: None,
+                },
+            ],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    HostState::from_launcher_config(&repo_root().join("console.toml"), &cfg, None).unwrap()
 }
 
 async fn get(app: axum::Router, path: &str) -> (StatusCode, HeaderMap, String) {
