@@ -95,6 +95,16 @@ title = "协议仿真台"
 url = "http://127.0.0.1:21010/sim/"
 service = "simulator"
 
+# --- [rsiot]：透传进首启生成的 rs-iot.toml（Hub 脚本市场 / DMP 设备模型平台）---
+# 演示包开箱即可用「云端市场」：Hub 与 DMP 都是 px 上的公开测试平台。
+[rsiot]
+lua_package_catalog_url = "https://luascr.px.metme.top/catalog"
+lua_package_verify_keys = ["748846d5147e52dba4ae520a28d8315c8b5227a7bb9bca2f0238d93d2b229890"]
+devmodel_catalog_url = "https://models.px.metme.top"
+devmodel_projection = "rs-iot-edge@3"
+# DMP Bearer token：占位符，打包时由 RSIOT_DMP_TOKEN 注入（不提交公开仓）；未注入则此行被删除（DMP 显示未配置）。
+devmodel_catalog_token = "__RSIOT_DMP_TOKEN__"
+
 # --- profile（D6）：本地/远程核心切换（rsiotctl profile [name]）---
 [profile.local]
 rsiot_base = "http://127.0.0.1:21000"

@@ -132,7 +132,13 @@ pub fn ensure_in(
     let mut host_toml_rewritten = false;
     if !rsiot_toml.is_file() {
         let (api_port, lux_port) = core_ports(config);
-        let text = render_rsiot_toml(&random_jwt_secret(), api_port, lux_port, &data_dir);
+        let text = render_rsiot_toml(
+            &random_jwt_secret(),
+            api_port,
+            lux_port,
+            &data_dir,
+            &config.rsiot,
+        );
         write_new(&rsiot_toml, text.as_bytes())?;
         created.rsiot_toml = true;
     }
@@ -232,13 +238,60 @@ pub fn render_rsiot_toml(
     api_port: u16,
     lux_port: u16,
     data_dir: &Path,
+    passthrough: &crate::RsiotPassthrough,
 ) -> String {
     let data = toml_basic_string(&data_dir.display().to_string());
+    // rs-iot 配置的**顶层扁平键**（Hub 目录源 / 验证公钥 / DMP 目录源与投影）——必须落在
+    // 第一个 `[section]` 之前，否则会变成该段的键（rs-iot 读不到）。全空时不产出。
+    let mut passthrough_block = String::new();
+    {
+        let mut lines: Vec<String> = Vec::new();
+        if let Some(url) = &passthrough.lua_package_catalog_url {
+            lines.push(format!(
+                "lua_package_catalog_url = \"{}\"",
+                toml_basic_string(url)
+            ));
+        }
+        if let Some(keys) = &passthrough.lua_package_verify_keys {
+            let items: Vec<String> = keys
+                .iter()
+                .map(|k| format!("\"{}\"", toml_basic_string(k)))
+                .collect();
+            lines.push(format!("lua_package_verify_keys = [{}]", items.join(", ")));
+        }
+        if let Some(url) = &passthrough.devmodel_catalog_url {
+            lines.push(format!(
+                "devmodel_catalog_url = \"{}\"",
+                toml_basic_string(url)
+            ));
+        }
+        if let Some(token) = &passthrough.devmodel_catalog_token {
+            lines.push(format!(
+                "devmodel_catalog_token = \"{}\"",
+                toml_basic_string(token)
+            ));
+        }
+        if let Some(projection) = &passthrough.devmodel_projection {
+            lines.push(format!(
+                "devmodel_projection = \"{}\"",
+                toml_basic_string(projection)
+            ));
+        }
+        if !lines.is_empty() {
+            passthrough_block
+                .push_str("\n# [rsiot] 透传（console.toml → 云端市场 Hub/DMP 目录源）\n");
+            for line in lines {
+                passthrough_block.push_str(&line);
+                passthrough_block.push('\n');
+            }
+        }
+    }
     format!(
         "# 由 rsiot-desktop 首启生成（勿手工改回弱密钥；删除本文件可在下次启动重新生成）\n\
          api_port = {api_port}\n\
          api_bind_host = \"127.0.0.1\"\n\
          jwt_secret = \"{jwt_secret}\"\n\
+         {passthrough_block}\
          \n\
          [lux]\n\
          port = {lux_port}\n\
@@ -638,7 +691,13 @@ mod tests {
 
     #[test]
     fn rsiot_toml_pins_loopback_and_blank_mqtt() {
-        let toml_text = render_rsiot_toml("deadbeef", 21000, 21001, Path::new("/tmp/rd"));
+        let toml_text = render_rsiot_toml(
+            "deadbeef",
+            21000,
+            21001,
+            Path::new("/tmp/rd"),
+            &Default::default(),
+        );
         assert!(toml_text.contains("api_port = 21000"));
         assert!(toml_text.contains("api_bind_host = \"127.0.0.1\""));
         assert!(toml_text.contains("jwt_secret = \"deadbeef\""));
@@ -690,6 +749,47 @@ mod tests {
             "用户手改过口令 → 文件口令无效"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rsiot_passthrough_renders_hub_and_dmp_but_omits_when_empty() {
+        let dir = Path::new("/tmp/rd");
+        // 空 → 不产出 [rsiot]
+        let empty = render_rsiot_toml("s", 21000, 21001, dir, &Default::default());
+        assert!(
+            !empty.contains("[rsiot]"),
+            "空透传不应产出 [rsiot]：{empty}"
+        );
+        assert!(
+            !empty.contains("lua_package_catalog_url"),
+            "空透传不应产出目录键"
+        );
+        // 有值 → 顶层键（rs-iot 配置是扁平键，不是 [rsiot] 段）
+        let pt = crate::RsiotPassthrough {
+            lua_package_catalog_url: Some("https://hub.test/catalog".into()),
+            lua_package_verify_keys: Some(vec!["aabb".into()]),
+            devmodel_catalog_url: Some("https://dmp.test".into()),
+            devmodel_catalog_token: Some("tok-secret".into()),
+            devmodel_projection: Some("rs-iot-edge@3".into()),
+        };
+        let text = render_rsiot_toml("s", 21000, 21001, dir, &pt);
+        assert!(text.contains("lua_package_catalog_url = \"https://hub.test/catalog\""));
+        assert!(text.contains("lua_package_verify_keys = [\"aabb\"]"));
+        assert!(text.contains("devmodel_catalog_url = \"https://dmp.test\""));
+        assert!(text.contains("devmodel_catalog_token = \"tok-secret\""));
+        assert!(text.contains("devmodel_projection = \"rs-iot-edge@3\""));
+        // 关键：这些必须是**顶层键**（rs-iot 配置读取面），不能落在任何 [section] 里。
+        let value: toml::Value = toml::from_str(&text).expect("生成的 rs-iot.toml 可解析");
+        assert_eq!(
+            value["lua_package_catalog_url"].as_str(),
+            Some("https://hub.test/catalog"),
+            "必须是顶层键"
+        );
+        assert_eq!(
+            value["devmodel_catalog_token"].as_str(),
+            Some("tok-secret"),
+            "token 顶层键"
+        );
     }
 
     #[test]

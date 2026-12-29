@@ -192,6 +192,29 @@ pub struct LauncherConfig {
     /// 命名 profile（local/remote 等）。
     #[serde(default)]
     pub profile: BTreeMap<String, ProfileConfig>,
+    /// `[rsiot]`：透传进首启生成的 `rs-iot.toml` 的核心配置（Hub 目录源 / 验证公钥 /
+    /// DMP 目录源与投影）。演示便携包用它让云端市场（Hub/DMP）开箱可用。
+    #[serde(default)]
+    pub rsiot: RsiotPassthrough,
+}
+
+/// `[rsiot]` 透传段（见 [`LauncherConfig::rsiot`]）。全 `Option`：缺省不写。
+/// 字段名 = rs-iot 配置键名（`rs-iot/src/config.rs`）。
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RsiotPassthrough {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lua_package_catalog_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lua_package_verify_keys: Option<Vec<String>>,
+    /// DMP 平台基址；`None` 时若设置了 `devmodel_catalog_token` 走打包期注入的默认基址。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devmodel_catalog_url: Option<String>,
+    /// DMP Bearer token（**不提交公开仓**：由打包期环境变量 `RSIOT_DEVmodel...` 注入 console.toml）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devmodel_catalog_token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devmodel_projection: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

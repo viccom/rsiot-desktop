@@ -110,6 +110,27 @@ cp "$RSIOT_BIN" "$PKG/bin/rs-iot$EXT"
 # 前端副本（与仓库同步后的 web/ 一致；需要刷新先跑 packaging/sync-web.sh）
 rsync -a --delete "$ROOT/web/" "$PKG/web/"
 cp "$ROOT/packaging/console.toml" "$PKG/console.toml"
+# DMP token：环境变量注入（不提交公开仓）；未设则删除占位行（DMP 回落「未配置」）。
+if [[ -n "${RSIOT_DMP_TOKEN:-}" ]]; then
+  python3 - "$PKG/console.toml" "$RSIOT_DMP_TOKEN" <<'PY'
+import sys, pathlib
+path, token = sys.argv[1], sys.argv[2]
+p = pathlib.Path(path); t = p.read_text()
+assert "__RSIOT_DMP_TOKEN__" in t, "console.toml 缺 DMP token 占位符"
+p.write_text(t.replace("__RSIOT_DMP_TOKEN__", token))
+PY
+else
+  python3 - "$PKG/console.toml" <<'PY'
+import sys, pathlib
+p = pathlib.Path(sys.argv[1]); t = p.read_text()
+# 删除整行 devmodel_catalog_token = "__RSIOT_DMP_TOKEN__"
+out = [ln for ln in t.splitlines() if "__RSIOT_DMP_TOKEN__" not in ln]
+p.write_text("
+".join(out) + "
+")
+PY
+  echo "[package] 提示：未设 RSIOT_DMP_TOKEN，包内 console.toml 不带 DMP token（云端市场 DMP 显示未配置）" >&2
+fi
 # 仿真器演示模型：九屏行业场景（7 因果设备 / Modbus+OPC UA+IEC104 从站）——HMI 九屏画面的数据源。
 # 原样拷贝（rest.bind 已是 21030 = console.toml 的 simulator_base；从站端口 25020/24840/24104 与
 # seed/ninescreen 的实例 endpoint 逐点对齐）。**不要**对全文 bind 做端口改写——那会把 Modbus
