@@ -148,7 +148,7 @@ git_of() {
   echo "build: $BUILD_CMD (rustc $(rustc --version | cut -d' ' -f2))"
   echo "inputs: RSIOT_BIN=$RSIOT_BIN SIMULATOR_BIN=${SIMULATOR_BIN:-<none>} SHELL_BIN=${SHELL_BIN:-<none>}"
   echo "simulator demo: plant.demo.yaml <- simulator-v2/examples/plant-demo.yaml (rest.bind → 21030) + scripts/{plant_demo,pv_model}.lua"
-  echo "web/: admin=$(git_of "$WORKSPACE/rs-iot") hmi=$(git_of "$WORKSPACE/hmi-studio-v2") sim=$(git_of "$WORKSPACE/simulator-v2") (sync $(date -r "$ROOT/web/sim/index.html" +%Y-%m-%d))"
+  echo "web/: admin=$(git_of "$WORKSPACE/rs-iot") hmi=$(git_of "$WORKSPACE/hmi-studio-v2") sim=$(git_of "$SIM_REPO") (sync $(date -r "$ROOT/web/sim/index.html" +%Y-%m-%d))"
   echo
   echo "sha256:"
   (cd "$PKG" && find . -type f ! -name buildinfo.txt | sort | xargs sha256sum)
