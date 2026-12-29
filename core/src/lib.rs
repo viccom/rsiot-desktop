@@ -5,6 +5,8 @@
 //! single TOML file; all paths are relative to that file.
 
 pub mod first_run;
+pub mod loopback_http;
+pub mod provision;
 pub mod web_origin;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -1674,7 +1676,83 @@ pub fn start_services(
             }
         }
     }
+    // 演示工程播种（D-DEMO）：包内 seed/*/manifest.json → 回环核心（在口令轮换之后，凭据来自
+    // credentials.json）。只补缺不覆盖；任何失败只告警，不影响核心链启动与退出码。
+    // 远端核心不播（远端有它自己的工程；且本机凭据对远端无意义）。
+    if let Some(data_dir) = &data_dir {
+        let base = effective_rsiot_base(&config, profile.as_deref());
+        if first_run::is_loopback_base(&base) {
+            seed_demo_projects(config_path, data_dir, &base, progress);
+        }
+    }
     Ok(())
+}
+
+/// 对 `seed/*/manifest.json` 逐个播种（`start` 自动路径）；凭据不可用 → 一行提示后跳过。
+fn seed_demo_projects(
+    config_path: &Path,
+    data_dir: &Path,
+    base: &str,
+    progress: &mut dyn FnMut(Progress),
+) {
+    let seeds = provision::seed_dirs(config_path);
+    if seeds.is_empty() {
+        return;
+    }
+    let credentials = match first_run::seed_credentials(data_dir) {
+        Ok(Some(credentials)) => credentials,
+        Ok(None) => {
+            emit(
+                progress,
+                "demo",
+                "跳过演示工程播种：无可用核心凭据（credentials.json 已删或口令已手改）；可设 RSIOT_DEMO_PASS 后运行 rsiotctl demo",
+                false,
+            );
+            return;
+        }
+        Err(error) => {
+            emit(
+                progress,
+                "demo",
+                format!("跳过演示工程播种（读取凭据失败）：{error}"),
+                false,
+            );
+            return;
+        }
+    };
+    let (username, password) = credentials;
+    for dir in seeds {
+        let seed = match provision::load_seed(&dir) {
+            Ok(seed) => seed,
+            Err(error) => {
+                emit(
+                    progress,
+                    "demo",
+                    format!("演示工程 {} 装载失败（非致命）：{error}", dir.display()),
+                    false,
+                );
+                continue;
+            }
+        };
+        let name = seed.manifest.name.clone();
+        let mut forward = |line: String| emit(progress, "demo", format!("{name}：{line}"), false);
+        match provision::provision(base, &username, &password, &seed, &mut forward) {
+            Ok(report) => emit(
+                progress,
+                "demo",
+                format!("演示工程 {name}：{}", report.summary()),
+                false,
+            ),
+            Err(error) => emit(
+                progress,
+                "demo",
+                format!(
+                    "演示工程 {name} 播种未完成（非致命）：{error}；核心就绪后可运行 rsiotctl demo 重试"
+                ),
+                false,
+            ),
+        }
+    }
 }
 
 fn terminate(service: &ServiceConfig, state: &ServiceState) -> Result<(), String> {
@@ -1914,13 +1992,15 @@ pub const EXIT_OK: i32 = 0;
 pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_RUNTIME: i32 = 3;
 
-const HELP: &str = "用法: rsiotctl [--config console.toml] <status [--json] | start [id...] | stop [id...] | init [--show-password] | secure-admin | profile [name] | catalog [--json] | doctor [--json] | snapshot>
+const HELP: &str = "用法: rsiotctl [--config console.toml] <status [--json] | start [id...] | stop [id...] | init [--show-password] | secure-admin | demo [--json] | profile [name] | catalog [--json] | doctor [--json] | snapshot>
 
   status   服务状态（默认命令）
-  start    启动服务；不点名只起核心链，可选程序须 start <id>
+  start    启动服务；不点名只起核心链，可选程序须 start <id>；核心就绪后自动播种 seed/ 演示工程
   stop     停止服务；不点名停止全部
   init     首启生成 rsiot.toml / host.toml / credentials.json（幂等）
   secure-admin  把 credentials.json 的随机口令应用到核心（start 后自动执行；失败可重试）
+  demo [--json]  把 seed/*/manifest.json 的模型/设备/实例/画面幂等灌进核心（只补缺不覆盖；
+             核心须在运行；口令取 credentials.json，不可用时读环境变量 RSIOT_DEMO_PASS）
   profile [name]  查看/切换 profile（local|remote…）：重写 host.toml 并重启宿主，远端跳过本地核心
   catalog [--json]  列出 [catalog] 服务模板、是否启用与引用实例
   doctor   自检：配置 / profile / 数据目录 / 程序 / 端口 / 可写性（发现问题退出码 3）
@@ -2048,6 +2128,34 @@ pub fn doctor(config_path: &Path) -> Result<DoctorReport, String> {
             );
         }
         Err(error) => report.push("profile", "fail", "-", error),
+    }
+
+    // 演示工程种子：缺席不是问题（通用编排形态）；存在则必须可装载（manifest 可解析、画面文件齐、
+    // ≤128 KiB）——否则 start 时播种必失败，提前在 doctor 可见。
+    let seeds = provision::seed_dirs(config_path);
+    if seeds.is_empty() {
+        report.push("seed", "absent", "-", "无演示工程（seed/ 下无 manifest）");
+    }
+    for dir in seeds {
+        let name = dir
+            .file_name()
+            .map(|value| value.to_string_lossy().to_string())
+            .unwrap_or_else(|| dir.display().to_string());
+        match provision::load_seed(&dir) {
+            Ok(seed) => report.push(
+                "seed",
+                "ok",
+                name,
+                format!(
+                    "模型 {} 设备 {} 实例 {} 画面 {}",
+                    seed.manifest.models.len(),
+                    seed.manifest.devices.len(),
+                    seed.manifest.instances.len(),
+                    seed.screens.len()
+                ),
+            ),
+            Err(error) => report.push("seed", "fail", name, error),
+        }
     }
 
     let portable = config_path
@@ -2459,6 +2567,74 @@ pub fn run_cli(args: &[String]) -> Result<i32, CliError> {
             }
             Ok(EXIT_OK)
         }
+        "demo" => {
+            // 演示工程播种（手动/重试路径；start 已自动跑过一次）。只对回环核心。
+            let base = effective_rsiot_base(&config, active_profile(&config_path, &config).ok().flatten().as_deref());
+            if !first_run::is_loopback_base(&base) {
+                return Err(CliError::usage(format!(
+                    "demo 只对回环核心（当前 {base} 指向远端；远端工程请在其本机播种）"
+                )));
+            }
+            let seeds = provision::seed_dirs(&config_path);
+            if seeds.is_empty() {
+                return Err(CliError::usage(format!(
+                    "未发现演示工程种子（{} 下无 seed/<name>/manifest.json）",
+                    config_path.parent().unwrap_or(Path::new(".")).display()
+                )));
+            }
+            let data_dir = first_run::data_dir(&config_path, &config).map_err(CliError::runtime)?;
+            let credentials = match first_run::seed_credentials(&data_dir) {
+                Ok(Some(credentials)) => Some(credentials),
+                Ok(None) => None,
+                Err(error) => return Err(CliError::runtime(error)),
+            }
+            .or_else(|| {
+                std::env::var("RSIOT_DEMO_PASS")
+                    .ok()
+                    .filter(|pass| !pass.is_empty())
+                    .map(|pass| ("admin".to_string(), pass))
+            });
+            let Some((username, password)) = credentials else {
+                return Err(CliError::usage(
+                    "无可用核心凭据：credentials.json 不存在或口令已手改；请设 RSIOT_DEMO_PASS=<核心 admin 口令> 后重试",
+                ));
+            };
+            let mut reports = Vec::new();
+            let mut load_errors = Vec::new();
+            for dir in seeds {
+                match provision::load_seed(&dir) {
+                    Ok(seed) => {
+                        let report = provision::provision(&base, &username, &password, &seed, &mut |_| {})
+                            .map_err(CliError::runtime)?;
+                        reports.push(report);
+                    }
+                    Err(error) => load_errors.push(format!("{}：{error}", dir.display())),
+                }
+            }
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "base": base,
+                        "reports": reports,
+                        "load_errors": load_errors,
+                    }))
+                    .map_err(|error| CliError::runtime(error.to_string()))?
+                );
+            } else {
+                for report in &reports {
+                    println!("{}（{}）：{}", report.name, base, report.summary());
+                    for error in &report.errors {
+                        println!("  失败：{error}");
+                    }
+                }
+                for error in &load_errors {
+                    println!("装载失败：{error}");
+                }
+            }
+            let failed = load_errors.len() + reports.iter().map(|report| report.errors.len()).sum::<usize>();
+            Ok(if failed == 0 { EXIT_OK } else { EXIT_RUNTIME })
+        }
         "doctor" => {
             let report = doctor(&config_path).map_err(CliError::runtime)?;
             if json {
@@ -2501,7 +2677,7 @@ pub fn run_cli(args: &[String]) -> Result<i32, CliError> {
             Ok(EXIT_OK)
         }
         other => Err(CliError::usage(format!(
-            "未知命令 {other}（可用：status/start/stop/init/secure-admin/profile/catalog/doctor/snapshot）"
+            "未知命令 {other}（可用：status/start/stop/init/secure-admin/demo/profile/catalog/doctor/snapshot）"
         ))),
     }
 }

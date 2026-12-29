@@ -18,13 +18,12 @@
 //! `doctor` 可见并可用 `rsiotctl secure-admin` 重试。
 
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use rand::RngCore;
 
+use crate::loopback_http::{parse_http_base, request_json};
 use crate::LauncherConfig;
 
 /// 核心内置弱密钥常量（`rs-iot/src/config.rs`）——生成值必须与之不同。
@@ -178,6 +177,22 @@ pub fn read_credentials(path: &Path) -> Result<Option<(String, String)>, String>
         value["username"].as_str().unwrap_or("admin").to_string(),
         value["password"].as_str().unwrap_or_default().to_string(),
     )))
+}
+
+/// 演示工程播种用的核心凭据（`provision`）：`credentials.json` 的 `(username, password)`。
+/// 以下情形返回 None（调用方提示改用 `rsiotctl demo` + `RSIOT_DEMO_PASS` 手动播种）：
+/// 文件不存在（用户已在壳里确认改密并删除）/ `applied == "manual"`（用户手改过口令，
+/// 文件里的口令登不上核心）/ 口令为空。
+pub fn seed_credentials(data_dir: &Path) -> Result<Option<(String, String)>, String> {
+    let path = data_dir.join("credentials.json");
+    let Some((username, password)) = read_credentials(&path)? else {
+        return Ok(None);
+    };
+    let value = read_credentials_value(&path)?;
+    if value["applied"].is_string() || password.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some((username, password)))
 }
 
 /// 核心端口：REST 取 `[host].rsiot_base` 的端口（缺省 21000），lux = REST + 1（21001）。
@@ -412,10 +427,13 @@ pub fn rotate_admin_password(
 ) -> Result<RotateOutcome, String> {
     const DEFAULT_PASS: &str = "admin";
     if let Some(token) = login(base_url, username, DEFAULT_PASS)? {
-        let (status, body) = post_json(
+        let (status, body) = request_json(
             base_url,
+            "POST",
             "/api/v1/user/changepass",
-            &serde_json::json!({"user_id": username, "pass": DEFAULT_PASS, "new_pass": new_password}),
+            Some(
+                &serde_json::json!({"user_id": username, "pass": DEFAULT_PASS, "new_pass": new_password}),
+            ),
             Some(&format!("Bearer {token}")),
         )?;
         if status != 200 {
@@ -430,11 +448,13 @@ pub fn rotate_admin_password(
 }
 
 /// 登录：200 → Ok(Some(token))；401 → Ok(None)；其他/连接失败 → Err。
-fn login(base_url: &str, username: &str, password: &str) -> Result<Option<String>, String> {
-    let (status, body) = post_json(
+/// `provision`（演示工程播种）同样经此取 token——凭据口径只有一处。
+pub fn login(base_url: &str, username: &str, password: &str) -> Result<Option<String>, String> {
+    let (status, body) = request_json(
         base_url,
+        "POST",
         "/api/v1/user/login",
-        &serde_json::json!({"user_id": username, "pass": password}),
+        Some(&serde_json::json!({"user_id": username, "pass": password})),
         None,
     )?;
     match status {
@@ -446,117 +466,6 @@ fn login(base_url: &str, username: &str, password: &str) -> Result<Option<String
         401 => Ok(None),
         other => Err(format!("login 返回 {other}：{}", body.trim())),
     }
-}
-
-/// 极简 HTTP/1.1 POST（仅 loopback http 场景）：`Connection: close` 一次收完，解 chunked。
-fn post_json(
-    base_url: &str,
-    path: &str,
-    body: &serde_json::Value,
-    bearer: Option<&str>,
-) -> Result<(u16, String), String> {
-    let (host, port) = parse_http_base(base_url)?;
-    let addr: SocketAddr = (host.as_str(), port)
-        .to_socket_addrs()
-        .map_err(|error| format!("解析 {host}:{port} 失败：{error}"))?
-        .next()
-        .ok_or_else(|| format!("解析 {host}:{port} 无地址"))?;
-    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))
-        .map_err(|error| format!("连接 {}:{port} 失败：{error}", redact_host(&host)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(5))).ok();
-    stream.set_read_timeout(Some(Duration::from_secs(8))).ok();
-    let payload = body.to_string();
-    let mut request = format!(
-        "POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
-        payload.len()
-    );
-    if let Some(bearer) = bearer {
-        request.push_str("Authorization: ");
-        request.push_str(bearer);
-        request.push_str("\r\n");
-    }
-    request.push_str("\r\n");
-    stream
-        .write_all(request.as_bytes())
-        .map_err(|error| format!("发送请求失败：{error}"))?;
-    stream
-        .write_all(payload.as_bytes())
-        .map_err(|error| format!("发送请求体失败：{error}"))?;
-    let mut raw = Vec::new();
-    stream
-        .read_to_end(&mut raw)
-        .map_err(|error| format!("读取响应失败：{error}"))?;
-    let text = String::from_utf8_lossy(&raw).to_string();
-    let (head, body) = text.split_once("\r\n\r\n").ok_or("响应缺少头部结束标记")?;
-    let status = head
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|code| code.parse::<u16>().ok())
-        .ok_or("响应状态行无法解析")?;
-    let body = if head
-        .to_ascii_lowercase()
-        .contains("transfer-encoding: chunked")
-    {
-        dechunk(body)
-    } else {
-        body.to_string()
-    };
-    Ok((status, body))
-}
-
-/// `http://host[:port][/path]` → (host, port)；拒绝 https（桌面只对 loopback 核心轮换）。
-fn parse_http_base(base: &str) -> Result<(String, u16), String> {
-    let rest = base.trim().trim_end_matches('/');
-    let rest = rest
-        .strip_prefix("http://")
-        .ok_or("只支持 http:// 核心基址")?;
-    let authority = rest.split(['/', '?']).next().unwrap_or("");
-    if authority.is_empty() {
-        return Err("核心基址缺少主机".into());
-    }
-    if let Some(bracketed) = authority.strip_prefix('[') {
-        let (host, tail) = bracketed.split_once(']').ok_or("IPv6 基址缺少 ]")?;
-        let port = tail
-            .strip_prefix(':')
-            .map(|p| p.parse::<u16>())
-            .transpose()
-            .map_err(|_| "端口非法".to_string())?
-            .unwrap_or(80);
-        return Ok((host.to_string(), port));
-    }
-    match authority.rsplit_once(':') {
-        Some((host, port)) => {
-            let port = port
-                .parse::<u16>()
-                .map_err(|_| format!("端口非法：{port:?}"))?;
-            Ok((host.to_string(), port))
-        }
-        None => Ok((authority.to_string(), 80)),
-    }
-}
-
-fn redact_host(host: &str) -> &str {
-    host
-}
-
-fn dechunk(body: &str) -> String {
-    let mut out = String::new();
-    let mut rest = body;
-    while let Some((size_line, tail)) = rest.split_once("\r\n") {
-        let size = usize::from_str_radix(size_line.trim().split(';').next().unwrap_or("0"), 16)
-            .unwrap_or(0);
-        if size == 0 {
-            break;
-        }
-        if tail.len() < size {
-            out.push_str(tail);
-            break;
-        }
-        out.push_str(&tail[..size]);
-        rest = tail[size..].strip_prefix("\r\n").unwrap_or(&tail[size..]);
-    }
-    out
 }
 
 /// 服务参数/环境变量占位符替换：仅 `{data_dir}`，其他花括号原样保留。
@@ -694,31 +603,35 @@ mod tests {
     }
 
     #[test]
-    fn http_base_parsing() {
+    fn seed_credentials_follow_credentials_json_lifecycle() {
+        let dir =
+            std::env::temp_dir().join(format!("rsiot-desktop-seedcred-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(seed_credentials(&dir).unwrap(), None, "无凭据文件 → None");
+        let path = dir.join("credentials.json");
+        fs::write(&path, render_credentials("SecretPass1", 1)).unwrap();
         assert_eq!(
-            parse_http_base("http://127.0.0.1:21000").unwrap(),
-            ("127.0.0.1".into(), 21000)
+            seed_credentials(&dir).unwrap(),
+            Some(("admin".into(), "SecretPass1".into())),
+            "未轮换/已轮换都能用文件口令"
         );
+        let mut value = read_credentials_value(&path).unwrap();
+        value["applied"] = serde_json::Value::Bool(true);
+        write_private(&path, value.to_string().as_bytes()).unwrap();
+        assert!(
+            seed_credentials(&dir).unwrap().is_some(),
+            "applied=true 口令已落到核心，仍可用"
+        );
+        let mut value = read_credentials_value(&path).unwrap();
+        value["applied"] = serde_json::Value::String("manual".into());
+        write_private(&path, value.to_string().as_bytes()).unwrap();
         assert_eq!(
-            parse_http_base("http://127.0.0.1:21000/").unwrap(),
-            ("127.0.0.1".into(), 21000)
+            seed_credentials(&dir).unwrap(),
+            None,
+            "用户手改过口令 → 文件口令无效"
         );
-        assert_eq!(
-            parse_http_base("http://host/api/v1").unwrap(),
-            ("host".into(), 80)
-        );
-        assert_eq!(
-            parse_http_base("http://[::1]:8789").unwrap(),
-            ("::1".into(), 8789)
-        );
-        assert!(parse_http_base("https://example.test").is_err());
-        assert!(parse_http_base("http://").is_err());
-    }
-
-    #[test]
-    fn chunked_bodies_are_decoded() {
-        let body = "5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
-        assert_eq!(dechunk(body), "hello world");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
