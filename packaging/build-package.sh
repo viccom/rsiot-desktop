@@ -44,6 +44,9 @@ SIMULATOR_BIN="${SIMULATOR_BIN:-$WORKSPACE/simulator-v2/target/release/simulator
 # 二进制来源仓（记录 commit 用）：主检出有未提交改动时，可指向干净的 worktree，
 # 避免 buildinfo 把"别人未提交的字节"记成已提交版本。
 SIM_REPO="${SIMULATOR_REPO:-$WORKSPACE/simulator-v2}"
+# 打进包里的 simulator 是按哪个 feature 面编的（逗号/空格分隔；default = simulator crate 的 default）。
+# 打包期用它静态核对 plant.demo.yaml 需要的协议/能力是否都编进去了（见下方门禁）。
+SIMULATOR_FEATURES="${SIMULATOR_FEATURES:-default}"
 SHELL_BIN="${SHELL_BIN:-}"
 
 for required in "$RSIOT_BIN"; do
@@ -124,6 +127,69 @@ if [[ -n "$SIMULATOR_BIN" ]]; then
     [[ -f "$SIM_EXAMPLES/scripts/$lua.lua" ]] || { echo "缺少演示脚本 $SIM_EXAMPLES/scripts/$lua.lua" >&2; exit 1; }
     cp "$SIM_EXAMPLES/scripts/$lua.lua" "$PKG/scripts/"
   done
+  # 门禁：包内 plant 需要的协议/能力 feature 必须 ⊆ 声明的 simulator feature 面。
+  # 背景（2026-12-29 Windows 实测）：包内 simulator.exe 曾按 rest,lua 裁剪，九屏 plant 的
+  # iec104_server 一启动就报「driver iec104_server is not compiled in: iec104 over tcp (feature iec104)」。
+  # 本机跑不了 .exe，无法运行时核对，只能在打包期按声明静态核对（映射同 simulator capability.rs）。
+  # 运行期自检（Windows）：bin\simulator.exe check plant.demo.yaml。
+  python3 - "$PKG/plant.demo.yaml" "$SIMULATOR_FEATURES" <<'PY' || exit 1
+import re, sys
+plant, declared = open(sys.argv[1], encoding="utf-8").read(), sys.argv[2]
+DEFAULT = {"opcua", "modbus", "iec104", "rest", "lua"}
+FULL = DEFAULT | {"modbus-rtu", "iec101", "pmu", "s7", "s7-ppi", "eip", "melsec", "fins", "dlms", "dlt645", "lua-io-serial"}
+have = set()
+for token in re.split(r"[,\s+]+", declared.strip()):
+    if not token:
+        continue
+    if token == "default":
+        have |= DEFAULT
+    elif token == "full":
+        have |= FULL
+    else:
+        have.add(token)
+# 协议键（plant `protocol:`，serde lowercase）→ feature（capability.rs::feature_name）
+PROTO = {"opcua": "opcua", "modbus": "modbus", "iec104": "iec104", "iec101": "iec101", "pmu": "pmu",
+         "s7": "s7", "s7ppi": "s7-ppi", "eip": "eip", "melsec": "melsec", "fins": "fins", "dlms": "dlms", "dlt645": "dlt645"}
+need = {}  # feature → 说明
+lines = plant.splitlines()
+# drivers 块：`drivers:` 到下一个顶格键
+in_drv = False; drv = None; proto = None; serial = False; enabled = True
+def flush():
+    global drv, proto, serial, enabled
+    if drv is not None and enabled and proto in PROTO:
+        feat = "modbus-rtu" if (proto == "modbus" and serial) else PROTO[proto]
+        need.setdefault(feat, []).append(drv)
+    drv, proto, serial, enabled = None, None, False, True
+for line in lines:
+    if not line.strip() or line.lstrip().startswith("#"):
+        continue
+    indent = len(line) - len(line.lstrip())
+    t = line.strip()
+    if indent == 0:
+        flush(); in_drv = (t == "drivers:")
+        continue
+    if in_drv:
+        if indent == 2:
+            flush(); drv = t.rstrip(":")
+        elif indent >= 4 and drv is not None:
+            if t.startswith("protocol:"):
+                proto = t.split(":", 1)[1].strip().strip('"\'')
+            elif t.startswith("enabled:"):
+                enabled = t.split(":", 1)[1].strip() != "false"
+            elif re.search(r"\btransport:\s*[\"']?rtu", t):
+                serial = True
+flush()
+if re.search(r"^rest:\s*\{[^}]*enabled:\s*true", plant, re.M) or re.search(r"^rest:\s*\n(?:[^\n]*\n)*?\s{2}enabled:\s*true", plant, re.M):
+    need.setdefault("rest", []).append("rest")
+if re.search(r"^(scripts_root|\s+default_script):", plant, re.M):
+    need.setdefault("lua", []).append("lua scripts")
+missing = {f: v for f, v in need.items() if f not in have}
+if missing:
+    detail = "; ".join(f"feature {f} ← {', '.join(v)}" for f, v in sorted(missing.items()))
+    sys.exit(f"plant.demo.yaml 需要的 simulator feature 未编进包（SIMULATOR_FEATURES={declared!r}）：{detail}\n"
+             f"→ 用包含这些 feature 的 simulator 二进制重编（cargo xwin build -p simulator --features ...），或在 SIMULATOR_FEATURES 如实声明")
+print(f"[package] simulator feature 门禁通过：plant 需要 {sorted(need)} ⊆ 声明 {sorted(have)}")
+PY
 fi
 # 演示工程种子（提交物）：seed/<name>/manifest.json + screens/*.json，首启由 rsiotctl 回放灌库
 #（模型/设备/实例/画面只补缺不覆盖）。与 plant.demo.yaml 的设备/从站端口由 core/tests/seed_manifest.rs 锁定。
@@ -165,6 +231,7 @@ PY
   echo "hmi-studio-v2 commit: $(git_of "$WORKSPACE/hmi-studio-v2")"
   echo "build: $BUILD_CMD (rustc $(rustc --version | cut -d' ' -f2))"
   echo "inputs: RSIOT_BIN=$RSIOT_BIN SIMULATOR_BIN=${SIMULATOR_BIN:-<none>} SHELL_BIN=${SHELL_BIN:-<none>}"
+  echo "simulator features: $SIMULATOR_FEATURES（打包期已静态核对 ⊇ plant.demo.yaml 所需；Windows 运行期自检：bin\\simulator.exe check plant.demo.yaml）"
   echo "simulator demo: plant.demo.yaml <- simulator-v2/examples/plant-demo-ninescreen.yaml (7 devices; rest 21030; slaves modbus 25020 / opcua 24840 / iec104 24104) + scripts/{plant_demo,pv_model,genset_model,meters_model,vsd_model,packaging_model,wtp}.lua"
   echo "demo seed: $SEED_SUMMARY <- packaging/gen-seed.sh"
   echo "rs-iot features: ${RSIOT_FEATURES:-<未声明；见调用方构建命令>}"

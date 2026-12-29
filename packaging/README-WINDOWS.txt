@@ -72,5 +72,11 @@ packaging-line / wtp-overview / wtp-filtration / wtp-highlift）。全部「只�
 - 仿真台打不开：rsiotctl start simulator 或壳上手动启动。
 - HMI 九屏没数：rsiotctl status 看 simulator 是否 healthy；rsiotctl demo 看播种报告；
   管理台「实例」页看 demo-modbus/demo-opcua/demo-iec104 是否 running。
+- 仿真器报「driver xxx is not compiled in: <协议> over tcp (feature <f>) is not compiled in」：
+  包内 simulator.exe 的编译面不含该协议从站（裁剪档）。本包 simulator 按 TCP 从站全量编译
+  （opcua/modbus/iec104/pmu/s7/eip/melsec/fins/dlms + rest/lua；不含串口系 rtu/101/ppi/dlt645），
+  九屏 plant 只需 opcua/modbus/iec104。自己换 plant 后先在包根自检一次（不启服务、只校验 plant 与二进制能力）：
+      bin\simulator.exe check plant.demo.yaml
+  换了 plant 又换回裁剪版 simulator 时，这一步会直接报出缺哪个 feature。
 
 buildinfo.txt 记录了每个文件的 sha256 与来源 commit（交付字节 = 测过字节）。

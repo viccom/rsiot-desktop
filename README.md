@@ -21,6 +21,8 @@ rs-iot 生态的**通用桌面薄客户端**：Tauri 2 壳 + `rsiotctl` CLI + �
   首启 `start` 在核心就绪后由 `rsiotctl` 回放灌库（只补缺不覆盖）；`packaging/gen-seed.sh` 从
   `simulator-v2/examples/plant-demo-ninescreen.yaml` 与 `hmi-studio-v2/src/screen-assets/*.ts` 重新生成。
 - `packaging/build-package.sh`：组装便携包（`rsiotctl`/`webapp-host`/可选壳 + `bin/{rs-iot,simulator}` +
+  打包期门禁：`SIMULATOR_FEATURES`（缺省 `default`）静态核对 `plant.demo.yaml` 的 `drivers.*.protocol` 所需 feature ⊆ 声明面——
+  本机跑不了 .exe，运行期「driver … is not compiled in」只能靠这条提前拦（2026-12-29 Windows 实测踩到）；
   `web/` + `console.toml` + `portable.marker` + 仿真器九屏演示模型 + `seed/` + `buildinfo.txt` 逐文件 sha256；可选 `--zip`；
   包内 `rsiotctl doctor` 门禁）。
 - `packaging/build-tauri-linux.sh` / `build-tauri-windows.sh`：Docker / cargo-xwin 构建壳。
