@@ -4,6 +4,7 @@
 //! standalone `rsiotctl` binary calls the same functions). Configuration is a
 //! single TOML file; all paths are relative to that file.
 
+pub mod credentials;
 pub mod first_run;
 pub mod loopback_http;
 pub mod paths;
