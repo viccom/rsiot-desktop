@@ -107,7 +107,7 @@ fn shell_html(entries: &[(String, String)]) -> String {
         .unwrap_or("about:blank");
     format!(
         r#"<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
-<title>rs-iot 桌面</title><style>
+<title>Desktop Console</title><style>
 html,body{{margin:0;height:100%;font:14px/1.4 system-ui,sans-serif}}
 #bar{{display:flex;gap:4px;padding:6px 10px;background:#1f2937;color:#e5e7eb}}
 #bar button{{background:#374151;color:#e5e7eb;border:0;padding:6px 14px;border-radius:6px;cursor:pointer}}

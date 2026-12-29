@@ -1,4 +1,4 @@
-//! `packaging/console.toml` 是契约：内核与壳都必须能加载并校验它，
+//! `packaging/console.toml` 是契约（v2）：内核与壳都必须能加载并校验它，
 //! 且依赖图必须是「数据源 → 核心 → 宿主」（simulator → rsiot → host）。
 //!
 //! 顺序是实测结论，不是风格偏好（2026-12-29）：
@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use rsiot_desktop_core::{load_config, validate_config};
+use rsiot_desktop_core::{load_config, ui_snapshot, validate_config};
 
 fn demo_config() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../packaging/console.toml")
@@ -22,6 +22,8 @@ fn console_config_parses_and_validates() {
     validate_config(&config).expect("packaging/console.toml must validate");
 
     assert_eq!(config.app.title.as_deref(), Some("rs-iot 桌面"));
+    assert_eq!(config.app.id.as_deref(), Some("rsiot-desktop"));
+    assert_eq!(config.app.state_dir.as_deref(), Some(".rsiot-desktop"));
     assert!(config.app.auto_start, "桌面演示须自启核心链");
     assert!(config.app.auto_open, "就绪后须自动打开默认入口");
     assert_eq!(
@@ -71,38 +73,63 @@ fn service_topology_puts_data_source_before_core_and_host_last() {
 }
 
 #[test]
-fn host_mounts_and_profile_are_declared() {
+fn host_routes_and_profile_are_declared() {
     let config = load_config(&demo_config()).unwrap();
     assert_eq!(config.host.listen.as_deref(), Some("127.0.0.1:21010"));
+    assert_eq!(config.host.api_prefixes, vec!["/api".to_string()]);
     assert_eq!(
-        config.host.rsiot_base.as_deref(),
+        config.host.upstreams.get("core").map(String::as_str),
         Some("http://127.0.0.1:21000")
     );
-    for key in ["admin", "hmi", "sim", "shell"] {
-        assert!(
-            config.host.mounts.contains_key(key),
-            "host.mounts 缺少挂载点 {key}"
-        );
-    }
-    assert!(config.profile.contains_key("local"));
-    // 演示包的工程数据是必需品：播种失败必须让 start 失败，不能静默进空工程。
-    assert!(
-        config.app.seed_required.unwrap_or(false),
-        "[app] seed_required 必须为 true（九屏演示包）"
+    assert_eq!(
+        config.host.upstreams.get("sim").map(String::as_str),
+        Some("http://127.0.0.1:21030")
     );
+    let mounts: Vec<(&str, &str, bool)> = config
+        .host
+        .static_mounts
+        .iter()
+        .map(|m| (m.mount.as_str(), m.dir.as_str(), m.spa))
+        .collect();
+    assert_eq!(
+        mounts,
+        vec![
+            ("/", "web/admin", true),
+            ("/hmi", "web/hmi", true),
+            ("/sim", "web/sim", true)
+        ]
+    );
+    assert_eq!(config.host.proxies.len(), 3);
+    assert_eq!(config.host.proxies[0].mount, "/api/rsiot");
+    assert_eq!(config.host.proxies[1].match_kind, rsiot_desktop_core::ProxyMatch::Exact);
+    assert_eq!(config.host.proxies[1].mount, "/api/gw/login");
+    assert_eq!(config.host.proxies[2].mount, "/api/sim");
+
+    // 外部初始化钩子（取代 first_run / 口令 / 播种）
+    let hooks: Vec<(&str, &str, bool)> = config
+        .hooks
+        .iter()
+        .map(|h| (h.id.as_str(), h.stage.as_str(), h.is_required()))
+        .collect();
+    assert_eq!(
+        hooks,
+        vec![
+            ("rsiot-init", "pre_start", true),
+            ("rsiot-secure-admin", "post_start", false),
+            ("rsiot-seed", "post_start", true),
+        ]
+    );
+    assert_eq!(config.vars["rsiot"]["admin_password"].as_str(), Some("admin"));
+    assert!(config.profile.contains_key("local"));
     // [profile.remote] 默认屏蔽（保留为注释示例）；启用远端核心时再取消注释。
     assert!(
         !config.profile.contains_key("remote"),
         "remote profile 默认应屏蔽"
     );
-    assert_eq!(
-        config.profile["local"].rsiot_base.as_deref(),
-        Some("http://127.0.0.1:21000")
-    );
 }
 
 /// 方案 2「常驻控制台」+ 便携包目录重构（2026-12-29 用户裁决）：
-/// - `close_behavior = "stop"`：关窗 = 停全部（含宿主）并退出；面板「停止全部」只停后台。
+/// - `close_behavior = "tray"`：× = 最小化到托盘；面板「停止全部」只停后台。
 /// - 包根只留一个可执行文件（壳）；rsiotctl / webapp-host 与未来所有托管后台程序都在 `bin/`。
 /// - 仿真器配置归 `simulator/`（不放 `data/`：那是首启生成目录，README 约定删它即重置）。
 #[test]
@@ -119,6 +146,14 @@ fn resident_console_layout_is_pinned() {
     let host = by("host");
     assert_eq!(host.program, "bin/webapp-host.exe", "宿主可执行文件在 bin/");
     assert!(rsiot_desktop_core::is_resident(host), "宿主 = 常驻控制台");
+    assert!(
+        rsiot_desktop_core::reloads_on_profile(host),
+        "宿主需在 profile 切换时重启"
+    );
+    assert!(
+        host.args.iter().any(|arg| arg == "{config_path}"),
+        "宿主直读 console.toml（args 用 {{config_path}}）"
+    );
     for id in ["rsiot", "simulator"] {
         let service = by(id);
         assert!(
@@ -155,7 +190,17 @@ fn web_entries_are_single_origin() {
         "恰有一个默认入口"
     );
     for entry in &config.web_entries {
-        // 三入口同源（同一 host:port），保证 iframe 内切换共享登录/SSE。
+        // 配置里写相对路径（以 [host].listen 补全），不重复写端口
+        assert!(
+            entry.url.starts_with('/'),
+            "入口 {} 应写相对路径：{}",
+            entry.id,
+            entry.url
+        );
+    }
+    // 快照把相对 url 补全为单口宿主的绝对 URL（三入口同源，iframe 共享登录/SSE）
+    let snapshot = ui_snapshot(&demo_config()).unwrap();
+    for entry in &snapshot.web_entries {
         assert!(
             entry.url.starts_with("http://127.0.0.1:21010/"),
             "入口 {} 必须指向单口宿主：{}",

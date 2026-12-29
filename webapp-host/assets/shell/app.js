@@ -158,7 +158,8 @@
     snapshot.profiles.forEach(function (name) {
       var o = document.createElement('option'); o.value = name; o.textContent = name; o.selected = name === snapshot.profile; select.appendChild(o);
     });
-    select.title = snapshot.profile_remote ? '当前为远端核心：' + snapshot.rsiot_base : '当前为本机核心：' + snapshot.rsiot_base;
+    var coreBase = (snapshot.upstreams && snapshot.upstreams.core) || '';
+    select.title = snapshot.profile_remote ? '当前为远端核心：' + coreBase : '当前为本机核心：' + coreBase;
     select.onchange = function () {
       var name = select.value; select.disabled = true; clearError(); $('busy').hidden = false; $('busy').textContent = '切换 profile ' + name + '…';
       api('/profile', { method: 'POST', body: JSON.stringify({ name: name }) }).then(function (report) {
@@ -190,13 +191,10 @@
 
   api('/snapshot').then(function (data) {
     snapshot = data;
-    $('title').textContent = data.title || 'rs-iot 桌面';
+    $('title').textContent = data.title || 'Desktop Console';
     $('sub').textContent = data.config_path;
     // 文案从配置派生（三档都要说清「停止全部」停谁、关窗干什么），不硬编码其中一种。
-    $('close-note').textContent = '「停止全部」只停后台服务（rs-iot 核心、仿真器）；Web 宿主是常驻控制台，不在此列表、也不参与停止。'
-      + (data.close_behavior === 'stop' ? '关闭本窗口会停止全部后台服务并退出。'
-        : data.close_behavior === 'tray' ? '关闭窗口 = 最小化到托盘（后台继续运行）；托盘左键切换显示/隐藏，右键「完全退出」或面板「完全退出」才停止全部并退出。'
-        : '关闭本窗口不会停止任何服务。');
+    $('close-note').textContent = (data.shell && data.shell.labels && data.shell.labels.close_note) || '';
     renderEntries(); renderProfileSelect(); refreshStatus();
     if (data.credentials) showCredentials(data.credentials);
     // `?booted=1`：顶层窗口由内嵌引导页（bootstrap）在拉起核心链并等宿主健康后导航而来，

@@ -201,9 +201,7 @@ fn start_without_ids_skips_optional_programs() {
     drop(guard);
 }
 
-/// 开启首启生成（便携模式）的配置：程序用 PATH 里的 sh，args 引用 {data_dir}。
-/// doctor 会探测 program 能否在 PATH/包根定位：用当前平台一定存在的 shell 名
-/// （本夹具不启动进程，只为在 Windows 上跑 doctor 时不误报 missing）。
+/// 当前平台一定存在的 shell 名（doctor 会探测 program 能否在 PATH/包根定位）。
 fn shell_program() -> &'static str {
     if cfg!(windows) {
         "cmd"
@@ -212,11 +210,9 @@ fn shell_program() -> &'static str {
     }
 }
 
-fn first_run_config(dir: &Path, program: &str) -> PathBuf {
+/// 通用配置（便携模式）：服务 args 引用 {data_dir} + 一个 init 钩子。
+fn hook_config(dir: &Path, program: &str) -> PathBuf {
     fs::write(dir.join("portable.marker"), b"").unwrap();
-    for rel in ["web/admin", "web/hmi", "web/sim"] {
-        fs::create_dir_all(dir.join(rel)).unwrap();
-    }
     let path = dir.join("console.toml");
     fs::write(
         &path,
@@ -224,31 +220,31 @@ fn first_run_config(dir: &Path, program: &str) -> PathBuf {
             r#"
 [app]
 title = "Doctor"
-first_run = true
 
 [[services]]
-id = "rsiot"
+id = "core"
 program = "{program}"
-args = ["run", "--config", "{{data_dir}}/rs-iot.toml"]
+args = ["run", "--config", "{{data_dir}}/core.toml"]
 health = "tcp://127.0.0.1:21000"
-
-[[services]]
-id = "host"
-program = "sh"
-args = ["--config", "{{data_dir}}/host.toml"]
-depends_on = ["rsiot"]
-health = "http://127.0.0.1:21010/"
 
 [host]
 listen = "127.0.0.1:21010"
-rsiot_base = "http://127.0.0.1:21000"
-simulator_base = "http://127.0.0.1:21030"
 
-[host.mounts]
-admin = "web/admin"
-hmi = "web/hmi"
-sim = "web/sim"
-"#
+[host.upstreams]
+core = "http://127.0.0.1:21000"
+
+[[host.proxy]]
+mount = "/api/core"
+upstream = "core"
+strip = "/api/core"
+
+[[hooks]]
+id = "init"
+stage = "pre_start"
+program = "{shell}"
+args = ["-c", "echo hook-ran"]
+"#,
+            shell = shell_program()
         ),
     )
     .unwrap();
@@ -256,60 +252,29 @@ sim = "web/sim"
 }
 
 #[test]
-fn doctor_reports_pending_then_ok_after_init_and_init_is_idempotent() {
+fn doctor_reports_data_and_hooks_and_hook_cli_runs() {
     let dir = temp_dir("doctor");
     let guard = Guard(dir.clone());
-    let config = first_run_config(&dir, shell_program());
+    let config = hook_config(&dir, shell_program());
 
-    // init 之前：pending 不算问题 → 0；输出点名 pending 与数据目录
     let (code, out, err) = ctl(Some(&config), &["doctor"]);
-    assert_eq!(
-        code, 0,
-        "doctor before init: {err}
-{out}"
-    );
-    assert!(out.contains("pending"), "{out}");
+    assert_eq!(code, 0, "doctor: {err}\n{out}");
     assert!(
         out.contains(&dir.join("data").display().to_string()),
-        "{out}"
+        "便携数据目录应出现在 doctor 输出：{out}"
     );
-
-    let (code, out, err) = ctl(Some(&config), &["init"]);
-    assert_eq!(code, 0, "init: {err}");
-    assert!(
-        out.contains("rs-iot.toml")
-            && out.contains("host.toml")
-            && out.contains("credentials.json"),
-        "{out}"
-    );
-    assert!(
-        !out.contains("password"),
-        "init 默认不得把口令打到 stdout：{out}"
-    );
-    assert!(dir.join("data/rs-iot.toml").is_file());
-    assert!(dir.join("data/host.toml").is_file());
-    assert!(dir.join("data/credentials.json").is_file());
-
-    let (code, out, err) = ctl(Some(&config), &["init"]);
-    assert_eq!(code, 0, "init again: {err}");
-    assert!(out.contains("已存在"), "二次 init 须报告已存在：{out}");
-
     let (code, out, err) = ctl(Some(&config), &["doctor", "--json"]);
     assert_eq!(code, 0, "{err}");
     let report: serde_json::Value = serde_json::from_str(&out).expect("doctor --json must parse");
     assert_eq!(report["ok"], true, "{out}");
-    assert_eq!(report["problems"], 0, "{out}");
     let items = report["items"].as_array().unwrap();
     for key in [
         "config",
+        "profile",
         "data",
-        "rs-iot.toml",
-        "host.toml",
-        "credentials.json",
-        "bin:rsiot",
-        "bin:host",
-        "port:rsiot",
-        "port:host",
+        "hook:init",
+        "bin:core",
+        "port:core",
         "writable",
     ] {
         assert!(
@@ -317,21 +282,21 @@ fn doctor_reports_pending_then_ok_after_init_and_init_is_idempotent() {
             "doctor 缺检查项 {key}: {out}"
         );
     }
-    let rsiot = items
-        .iter()
-        .find(|item| item["kind"] == "rs-iot.toml")
-        .unwrap();
-    assert_eq!(rsiot["status"], "ok");
-    assert!(rsiot["target"].as_str().unwrap().ends_with("rs-iot.toml"));
 
-    // init --show-password 输出口令且与 credentials.json 一致
-    let (code, out, err) = ctl(Some(&config), &["init", "--show-password"]);
+    let (code, out, err) = ctl(Some(&config), &["hooks", "--json"]);
     assert_eq!(code, 0, "{err}");
-    let creds: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(dir.join("data/credentials.json")).unwrap())
-            .unwrap();
-    let password = creds["password"].as_str().unwrap();
-    assert!(out.contains(password), "--show-password 须输出口令：{out}");
+    let hooks: serde_json::Value = serde_json::from_str(&out).expect("hooks --json");
+    assert_eq!(hooks[0]["id"], "init");
+    assert_eq!(hooks[0]["stage"], "pre_start");
+
+    #[cfg(unix)]
+    {
+        let (code, out, err) = ctl(Some(&config), &["hook", "init"]);
+        assert_eq!(code, 0, "hook init: {err}");
+        assert!(out.contains("hook-ran"), "{out}");
+        let (code, _, _) = ctl(Some(&config), &["hook", "ghost"]);
+        assert_eq!(code, 3, "未知 hook id 属运行失败（3）");
+    }
     drop(guard);
 }
 
@@ -339,7 +304,7 @@ fn doctor_reports_pending_then_ok_after_init_and_init_is_idempotent() {
 fn doctor_fails_with_exit_3_when_a_program_is_missing() {
     let dir = temp_dir("missing-bin");
     let guard = Guard(dir.clone());
-    let config = first_run_config(&dir, "bin/does-not-exist");
+    let config = hook_config(&dir, "bin/does-not-exist");
     let (code, out, err) = ctl(Some(&config), &["doctor"]);
     assert_eq!(code, 3, "missing program must be exit 3: {err}");
     assert!(out.contains("missing"), "{out}");
@@ -356,9 +321,9 @@ fn doctor_fails_with_exit_3_when_a_program_is_missing() {
 fn exit_codes_are_contractual() {
     let dir = temp_dir("exit-codes");
     let guard = Guard(dir.clone());
-    let config = first_run_config(&dir, shell_program());
+    let config = hook_config(&dir, shell_program());
 
-    // 2：未知命令 / 缺少参数 / 配置文件不存在
+    // 2：未知命令 / 缺少参数 / 配置文件不存在 / 非法配置 / 未知服务 id
     let (code, _, err) = ctl(Some(&config), &["frobnicate"]);
     assert_eq!(code, 2, "unknown command must be exit 2: {err}");
     let (code, _, err) = ctl(Some(&config), &["--config"]);
@@ -368,24 +333,25 @@ fn exit_codes_are_contractual() {
     fs::write(dir.join("broken.toml"), "[app\n").unwrap();
     let (code, _, err) = ctl(Some(&dir.join("broken.toml")), &["status"]);
     assert_eq!(code, 2, "invalid config must be exit 2: {err}");
-    // 2：start 点名未知服务
     let (code, out, err) = ctl(Some(&config), &["start", "ghost"]);
     assert_eq!(code, 2, "unknown service id must be exit 2: {err}{out}");
 
-    // 3：secure-admin 连不上核心（非静默成功）
-    let (code, out, err) = ctl(Some(&config), &["init"]);
-    assert_eq!(code, 0, "{err}{out}");
-    let (code, out, err) = ctl(Some(&config), &["secure-admin"]);
-    assert_eq!(code, 3, "unreachable core must be exit 3: {err}{out}");
-    // 0：--help
+    // 2：已移除的 rs-iot 专用命令 → 明确迁移提示
+    for command in ["init", "secure-admin", "demo"] {
+        let (code, _, err) = ctl(Some(&config), &[command]);
+        assert_eq!(code, 2, "{command} 已移除应为用法错误: {err}");
+        assert!(err.contains("已移除"), "{command}: {err}");
+    }
+
+    // 0：--help 列出通用命令
     let (code, out, _) = ctl(None, &["--help"]);
     assert_eq!(code, 0);
     for word in [
         "status",
         "start",
         "stop",
-        "init",
-        "secure-admin",
+        "hooks",
+        "hook",
         "doctor",
         "snapshot",
     ] {

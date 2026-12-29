@@ -9,21 +9,20 @@
 //! 单窗口（TCA-T7 / D16）：`main` 窗口 = 外壳页（顶栏 + 单 iframe + 服务抽屉）。
 //! `open_web_entry` 校验服务就绪后以 `web-entry` 事件回发，外壳页只改 iframe src
 //! （三套前端同源 → 共享登录 cookie 与 SSE）；不再为新入口叠第二个 WebView 窗口。
-//! 首启凭据（T2）由 `initial_credentials` 读出、外壳页展示，`dismiss_credentials`
-//! 在用户勾选「已改密」后删除 `credentials.json`。固定口令形态（`[app] admin_password`，
-//! 演示便携包）没有凭据文件、不弹口令框——`initial_credentials` 直接返回 None。
+//! 首启凭据：`<data_dir>/credentials.json`（由适配钩子写入）由 `initial_credentials` 读出、
+//! 外壳页展示，`dismiss_credentials` 在用户勾选「已改密」后删除；文件不存在即不弹口令框。
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use rsiot_desktop_core::first_run;
+use rsiot_desktop_core::credentials;
 use rsiot_desktop_core::web_origin::same_web_origin;
 use rsiot_desktop_core::{
-    active_profile, effective_rsiot_base, exit_request_path, load_config, resolve_config_path,
-    start_services, stop_services, switch_profile, system_status, ui_snapshot, CloseBehavior,
-    ProfileSwitchReport, Progress, ServiceStatus, UiSnapshot, WebEntryView,
+    exit_request_path, load_config, resolve_config_path, start_services, stop_services,
+    switch_profile, system_status, ui_snapshot, CloseBehavior, ProfileSwitchReport, Progress,
+    ServiceStatus, UiSnapshot, WebEntryView,
 };
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
@@ -441,45 +440,19 @@ async fn open_web_entry(app: tauri::AppHandle, id: String) -> Result<(), String>
     Ok(())
 }
 
-/// 首启凭据视图（外壳页展示一次；口令只经此命令进内存，不写日志）。
-#[derive(Clone, Serialize)]
-pub struct CredentialsView {
-    pub username: String,
-    pub password: String,
-    pub path: String,
-}
-
+/// 首启凭据（`<data_dir>/credentials.json` 存在即返回；由适配钩子写入，口令只进内存不写日志）。
 #[tauri::command]
-async fn initial_credentials() -> Result<Option<CredentialsView>, String> {
+async fn initial_credentials() -> Result<Option<credentials::Credentials>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let path = config_path()?;
         let config = load_config(&path)?;
-        if !config.app.first_run {
-            return Ok(None);
-        }
-        // 固定口令形态（[app] admin_password，演示便携包）：无凭据文件、不弹口令框。
-        if config.app.admin_password.is_some() {
-            return Ok(None);
-        }
-        // 远端核心：本机生成的随机口令对远端无意义，不弹本机凭据。
-        let profile = active_profile(&path, &config)?;
-        if !first_run::is_loopback_base(&effective_rsiot_base(&config, profile.as_deref())) {
-            return Ok(None);
-        }
-        let creds_path = first_run::data_dir(&path, &config)?.join("credentials.json");
-        Ok(
-            first_run::read_credentials(&creds_path)?.map(|(username, password)| CredentialsView {
-                username,
-                password,
-                path: creds_path.display().to_string(),
-            }),
-        )
+        credentials::read(&path, &config)
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
-/// 切换 profile（D6）：重写 host.toml、停掉被跳过的服务、重启宿主；前端随后重载。
+/// 切换 profile（D6）：写活动 profile、停掉被跳过的服务、重启需重载的服务（如宿主）；前端随后重载。
 #[tauri::command]
 async fn set_profile(name: String) -> Result<ProfileSwitchReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -496,15 +469,7 @@ async fn dismiss_credentials() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(|| {
         let path = config_path()?;
         let config = load_config(&path)?;
-        if !config.app.first_run {
-            return Ok(());
-        }
-        let creds_path = first_run::data_dir(&path, &config)?.join("credentials.json");
-        match std::fs::remove_file(&creds_path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(format!("删除 {} 失败：{error}", creds_path.display())),
-        }
+        credentials::dismiss(&path, &config)
     })
     .await
     .map_err(|error| error.to_string())?

@@ -5,12 +5,9 @@
 //! single TOML file; all paths are relative to that file.
 
 pub mod credentials;
-pub mod first_run;
 pub mod hooks;
-pub mod loopback_http;
 pub mod net;
 pub mod paths;
-pub mod provision;
 pub mod web_origin;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -72,22 +69,14 @@ pub struct AppConfig {
     /// 数据目录（`{data_dir}` 占位符的值）；空 = 自动（portable.marker → ./data；否则 per-user）。
     #[serde(default)]
     pub data_dir: Option<String>,
-    /// 首启生成核心/宿主配置与凭据（TCA-T2）：开启后 `start`/`init` 调用
-    /// [`first_run::ensure`]，服务 `args`/`env` 支持 `{data_dir}` 占位符。
-    /// 仅 rs-iot 打包形态开启；通用编排配置保持 false，不写用户目录。
+    /// 已移除（仅保留解析以给出迁移错误）：首启配置生成改由 `[[hooks]]` 外部脚本负责。
+    /// `first_run = true` 会让加载失败并提示迁移；`false`/缺省可接受。
     #[serde(default)]
-    pub first_run: bool,
-    /// 固定管理员口令（演示/便携包，2026-12-29 用户裁决「演示系统默认 admin/admin，其他不要」）：
-    /// 设置后首启**不生成随机口令、不写 credentials.json、不弹口令框**；`start` 确保
-    /// 核心 admin 口令等于它（上一版包轮换出的随机口令若 credentials.json 还在则改回），
-    /// 演示工程播种用它登录。留空 = 原随机口令流程。
+    pub first_run: Option<bool>,
+    /// 已移除（仅保留解析以给出迁移错误）：固定口令迁到 `[vars]`，由适配脚本处理。
     #[serde(default)]
     pub admin_password: Option<String>,
-    /// 演示工程播种（`seed/*/manifest.json`）是否为**必需**步骤。
-    /// 缺省 false = 原行为：播种失败只告警，不影响核心链启动与退出码（通用编排形态本就没有
-    /// 种子，不该因此起不来）。rs-iot 演示便携包设 true：九屏画面/设备/实例就是这个包的
-    /// 「工程数据」，静默失败会让用户看到「页面能开但取不到数」，因此必须让 `start` 以失败
-    /// 收尾，把原因显示在引导页/CLI 退出码上。
+    /// 已移除（仅保留解析以给出迁移错误）：改用对应钩子的 `required`。
     #[serde(default)]
     pub seed_required: Option<bool>,
     /// 可选图标（PNG/ICO，相对配置目录或绝对路径）：运行时替换窗口 + 托盘图标。
@@ -361,32 +350,12 @@ pub struct LauncherConfig {
     /// 命名 profile（local/remote 等）。
     #[serde(default)]
     pub profile: BTreeMap<String, ProfileConfig>,
-    /// `[rsiot]`：透传进首启生成的 `rs-iot.toml` 的核心配置（Hub 目录源 / 验证公钥 /
-    /// DMP 目录源与投影）。演示便携包用它让云端市场（Hub/DMP）开箱可用。
-    #[serde(default)]
-    pub rsiot: RsiotPassthrough,
+    /// 已移除（迁移用）：旧 `[rsiot]` 透传段，加载期自动移入 `vars.rsiot`（同名字段）。
+    #[serde(default, skip_serializing)]
+    pub rsiot: Option<toml::Table>,
     /// `[vars]`：对 core 不透明的扩展配置表；原样进入钩子上下文 JSON，取代旧 `[rsiot]` 透传段。
     #[serde(default)]
     pub vars: toml::Table,
-}
-
-/// `[rsiot]` 透传段（见 [`LauncherConfig::rsiot`]）。全 `Option`：缺省不写。
-/// 字段名 = rs-iot 配置键名（`rs-iot/src/config.rs`）。
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RsiotPassthrough {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lua_package_catalog_url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lua_package_verify_keys: Option<Vec<String>>,
-    /// DMP 平台基址；`None` 时若设置了 `devmodel_catalog_token` 走打包期注入的默认基址。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub devmodel_catalog_url: Option<String>,
-    /// DMP Bearer token（**不提交公开仓**：由打包期环境变量 `RSIOT_DEVmodel...` 注入 console.toml）。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub devmodel_catalog_token: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub devmodel_projection: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -424,12 +393,71 @@ pub struct UiSnapshot {
     pub profile: String,
     /// 可切换的 profile 名（排序）。
     pub profiles: Vec<String>,
-    /// 活动核心是否为远端（非回环 `rsiot_base`）。
+    /// 生效上游中是否存在非回环基址（远端核心）。
     pub profile_remote: bool,
-    /// 活动核心基址（profile 覆盖 `[host].rsiot_base` 后的生效值）。
-    pub rsiot_base: String,
+    /// 生效上游表（`[host.upstreams]` 叠加活动 profile 覆盖）。
+    pub upstreams: BTreeMap<String, String>,
     pub services: Vec<ServiceView>,
     pub web_entries: Vec<WebEntryView>,
+    /// 外壳页顶栏开关与文案（`[shell]` 合并缺省后的结果）。
+    pub shell: ShellView,
+}
+
+/// 外壳页顶栏视图（`[shell]` + `[shell.labels]` 的生效值）。
+#[derive(Debug, Clone, Serialize)]
+pub struct ShellView {
+    pub show_title: bool,
+    pub show_nav: bool,
+    pub show_profile: bool,
+    pub show_services: bool,
+    pub show_exit: bool,
+    pub labels: BTreeMap<String, String>,
+}
+
+/// 顶栏/托盘默认文案（通用；rs-iot 适配包可在 `[shell.labels]` 覆盖）。
+fn default_shell_labels(close_behavior: CloseBehavior) -> BTreeMap<String, String> {
+    let behavior_note = match close_behavior {
+        CloseBehavior::Stop => "关闭本窗口会停止全部后台服务并退出。",
+        CloseBehavior::Tray => {
+            "关闭窗口 = 最小化到托盘（后台继续运行）；托盘左键切换显示/隐藏，右键「完全退出」或面板「完全退出」才停止全部并退出。"
+        }
+        CloseBehavior::Keep => "关闭本窗口不会停止任何服务。",
+    };
+    let mut labels = BTreeMap::new();
+    for (key, value) in [
+        ("start", "启动服务"),
+        ("stop", "停止全部"),
+        ("exit", "完全退出"),
+        ("services", "服务"),
+        ("refresh", "刷新"),
+        ("tray_show", "显示/隐藏"),
+        ("tray_quit", "完全退出"),
+    ] {
+        labels.insert(key.to_string(), value.to_string());
+    }
+    labels.insert(
+        "close_note".to_string(),
+        format!(
+            "「停止全部」只停后台服务；Web 宿主是常驻控制台，不在此列表、也不参与停止。{behavior_note}"
+        ),
+    );
+    labels
+}
+
+fn shell_view(config: &LauncherConfig) -> ShellView {
+    let shell = &config.shell;
+    let mut labels = default_shell_labels(config.app.close_behavior);
+    for (key, value) in &shell.labels {
+        labels.insert(key.clone(), value.clone());
+    }
+    ShellView {
+        show_title: shell.show_title.unwrap_or(true),
+        show_nav: shell.show_nav.unwrap_or(true),
+        show_profile: shell.show_profile.unwrap_or(true),
+        show_services: shell.show_services.unwrap_or(true),
+        show_exit: shell.show_exit.unwrap_or(true),
+        labels,
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -491,16 +519,24 @@ pub fn load_config(path: &Path) -> Result<LauncherConfig, String> {
         .map_err(|error| format!("读取配置 {} 失败：{error}", path.display()))?;
     let mut config: LauncherConfig = toml::from_str(&text)
         .map_err(|error| format!("解析配置 {} 失败：{error}", path.display()))?;
-    normalize_legacy_host(&mut config);
+    normalize_legacy_config(&mut config);
     resolve_catalog(&mut config)?;
     validate_config(&config)?;
     Ok(config)
 }
 
-/// 旧宿主配置（`rsiot_base` / `simulator_base` / `mounts` / `profile.*.rsiot_base`）
-/// 在加载期翻译成 v2 路由表（`upstreams` / `static` / `proxy`），让旧 `console.toml`
-/// 与首启生成的 `host.toml` 继续可用；路由引擎只认 v2 字段。
-fn normalize_legacy_host(config: &mut LauncherConfig) {
+/// 旧配置在加载期翻译为 v2 形状（一个发布周期的兼容层）：
+/// - 旧宿主字段（`rsiot_base` / `simulator_base` / `mounts` / `profile.*.rsiot_base`）
+///   → `upstreams` / `static` / `proxy` / `profile.*.upstreams`；
+/// - 旧 `[rsiot]` 透传段 → `vars.rsiot`（同名字段）。
+fn normalize_legacy_config(config: &mut LauncherConfig) {
+    if let Some(table) = config.rsiot.take() {
+        if !table.is_empty() && !config.vars.contains_key("rsiot") {
+            config
+                .vars
+                .insert("rsiot".to_string(), toml::Value::Table(table));
+        }
+    }
     let host = &mut config.host;
     let legacy = host.upstreams.is_empty()
         && host.static_mounts.is_empty()
@@ -571,7 +607,6 @@ fn normalize_legacy_host(config: &mut LauncherConfig) {
         host.api_prefixes.push("/api".to_string());
     }
     // profile 的旧 `rsiot_base` 只有在宿主确实定义了 `core` 上游时才翻译为覆盖项
-    // （无 `[host]` 的最小配置仍由 `effective_rsiot_base` 的旧路径处理）。
     if config.host.upstreams.contains_key("core") {
         for profile in config.profile.values_mut() {
             if let Some(base) = profile
@@ -783,38 +818,17 @@ pub fn effective_upstreams(
     map
 }
 
-/// 生效的核心基址（兼容旧调用）：profile 覆盖 > `[host].rsiot_base` > 内置默认；
-/// v2 配置回落 `upstreams["core"]`（含 profile 覆盖）。
-pub fn effective_rsiot_base(config: &LauncherConfig, profile: Option<&str>) -> String {
-    profile_config(config, profile)
-        .and_then(|profile| {
-            profile
-                .rsiot_base
-                .clone()
-                .or_else(|| profile.upstreams.get("core").cloned())
-        })
-        .or_else(|| config.host.rsiot_base.clone())
-        .or_else(|| {
-            effective_upstreams(config, profile)
-                .get("core")
-                .cloned()
-        })
-        .unwrap_or_else(|| "http://127.0.0.1:21000".to_string())
-}
-
 /// `profile <name>` 切换报告。
 #[derive(Debug, Clone, Serialize)]
 pub struct ProfileSwitchReport {
     pub profile: String,
     pub skipped: Vec<String>,
-    /// `host.toml` 的 `rsiot_base` 是否因 profile 变化被重写。
-    pub host_rewritten: bool,
-    /// 被重启的宿主实例（消费 `host.toml` 的服务）。
+    /// 因消费 profile 相关配置（`reload_on_profile`）而被重启的服务实例。
     pub restarted: Vec<String>,
 }
 
-/// 切换 profile（D6）：写状态文件 → 停掉新 profile 跳过且在跑的服务 → 停掉宿主 →
-/// 按 profile 重写 `host.toml` → 若切换前有服务在跑则拉起新 profile 的核心链（宿主重启）。
+/// 切换 profile（D6）：写状态文件 → 停掉新 profile 跳过且在跑的服务 → 停掉需重载的服务
+/// （`reload_on_profile`，如宿主）→ 若切换前有服务在跑则按新 profile 重新拉起。
 pub fn switch_profile(config_path: &Path, name: &str) -> Result<ProfileSwitchReport, String> {
     let config = load_config(config_path)?;
     let Some(name) = active_profile_with(&config, Some(name), None)? else {
@@ -841,38 +855,31 @@ pub fn switch_profile(config_path: &Path, name: &str) -> Result<ProfileSwitchRep
     if !running_skipped.is_empty() {
         stop_services(config_path, Some(&running_skipped), &mut |_| {})?;
     }
-    // 宿主（消费 host.toml）需重启才能加载新的 rsiot_base
-    let host_consumers: Vec<String> = config
+    // 消费 profile 相关配置的服务（reload_on_profile，如宿主的上游覆盖）需重启才生效
+    let reload_services: Vec<String> = config
         .services
         .iter()
-        .filter(|service| service.args.iter().any(|arg| arg.contains("host.toml")))
+        .filter(|service| reloads_on_profile(service))
         .map(|service| service.id.clone())
         .collect();
-    let running_hosts: Vec<String> = before
+    let running_reload: Vec<String> = before
         .iter()
-        .filter(|item| item.alive && host_consumers.contains(&item.id))
+        .filter(|item| item.alive && reload_services.contains(&item.id))
         .map(|item| item.id.clone())
         .collect();
-    if !running_hosts.is_empty() {
-        stop_services(config_path, Some(&running_hosts), &mut |_| {})?;
+    if !running_reload.is_empty() {
+        stop_services(config_path, Some(&running_reload), &mut |_| {})?;
     }
-    // 按新 profile 重写 host.toml（rsiot_base 变化时才写）
-    let host_rewritten = if config.app.first_run {
-        first_run::ensure(config_path, &config)?.host_toml_rewritten
-    } else {
-        false
-    };
-    // 切换前有服务在跑 → 拉起新 profile 的核心链（已运行的报“已在运行”，宿主重启）
+    // 切换前有服务在跑 → 拉起新 profile 的核心链（已运行的报“已在运行”，需重载的服务重启）
     let restarted = if any_alive_before {
         start_services(config_path, None, &mut |_| {})?;
-        running_hosts
+        running_reload
     } else {
         Vec::new()
     };
     Ok(ProfileSwitchReport {
         profile: name,
         skipped: skipped.into_iter().collect(),
-        host_rewritten,
         restarted,
     })
 }
@@ -912,6 +919,26 @@ fn validate_id(kind: &str, id: &str) -> Result<(), String> {
 }
 
 pub fn validate_config(config: &LauncherConfig) -> Result<(), String> {
+    // 已移除的 rs-iot 专用字段：保留解析以给出明确的迁移错误（不静默忽略）。
+    if config.app.first_run == Some(true) {
+        return Err(
+            "[app].first_run 已移除：请用 [[hooks]]（stage = \"pre_start\"/\"post_start\"）\
+             声明外部初始化脚本（见 docs/2026-12-29-generic-desktop-base-design.md §4）"
+                .to_string(),
+        );
+    }
+    if config.app.admin_password.is_some() {
+        return Err(
+            "[app].admin_password 已移除：请放到 [vars]（如 [vars.rsiot].admin_password），\
+             由适配脚本经钩子处理"
+                .to_string(),
+        );
+    }
+    if config.app.seed_required.is_some() {
+        return Err(
+            "[app].seed_required 已移除：请改用对应钩子的 required = true/false".to_string(),
+        );
+    }
     let mut ids = BTreeSet::new();
     for service in &config.services {
         validate_id("服务", &service.id)?;
@@ -1011,9 +1038,12 @@ pub fn validate_config(config: &LauncherConfig) -> Result<(), String> {
         if !web_ids.insert(entry.id.clone()) {
             return Err(format!("web entry id 重复：{}", entry.id));
         }
-        if !entry.url.starts_with("http://") && !entry.url.starts_with("https://") {
+        if !entry.url.starts_with("http://")
+            && !entry.url.starts_with("https://")
+            && !entry.url.starts_with('/')
+        {
             return Err(format!(
-                "web entry {} 的 url 必须是 http:// 或 https:// 开头",
+                "web entry {} 的 url 必须是 http:// / https:// 或 / 开头",
                 entry.id
             ));
         }
@@ -1851,26 +1881,23 @@ fn start_one(
         .try_clone()
         .map_err(|error| format!("复制日志句柄失败：{error}"))?;
 
-    let args: Vec<String> = match data_dir {
-        Some(dir) => service
-            .args
-            .iter()
-            .map(|value| first_run::expand_placeholders(value, dir))
-            .collect(),
-        None => service.args.clone(),
+    let state_dir_path = state_dir(config_path, config);
+    let log_dir_path = log_dir(config_path, config);
+    let placeholders = paths::PlaceholderCtx {
+        data_dir,
+        config_path,
+        state_dir: &state_dir_path,
+        log_dir: &log_dir_path,
     };
+    let args: Vec<String> = service
+        .args
+        .iter()
+        .map(|value| paths::expand(value, &placeholders))
+        .collect();
     let envs: BTreeMap<String, String> = service
         .env
         .iter()
-        .map(|(key, value)| {
-            let value = data_dir
-                .map(|dir| first_run::expand_placeholders(value, dir))
-                .unwrap_or_else(|| value.clone());
-            (
-                key.clone(),
-                first_run::expand_config_path_placeholder(&value, config_path),
-            )
-        })
+        .map(|(key, value)| (key.clone(), paths::expand(value, &placeholders)))
         .collect();
     let mut command = Command::new(&program);
     command
@@ -2134,21 +2161,9 @@ pub fn start_services(
                 .collect()
         }
     };
-    // 首启生成（T2）：核心/宿主配置与凭据幂等落盘，并把 `{data_dir}` 展开进服务参数。
-    let data_dir = if config.app.first_run {
-        let outcome = first_run::ensure(config_path, &config)?;
-        let mut message = if outcome.created.any() {
-            format!("首启配置已生成：{}", outcome.data_dir.display())
-        } else {
-            format!("首启配置就绪：{}", outcome.data_dir.display())
-        };
-        if outcome.host_toml_rewritten {
-            message.push_str(&format!("（host.toml 已按 profile {profile_label} 重写）"));
-        }
-        emit(progress, "init", message, false);
-        Some(outcome.data_dir)
-    } else if paths::needs_data_dir(config_path, &config) {
-        // 通用形态：有钩子或 `{data_dir}` 占位符时解析并创建数据目录（惰性，不强制写用户目录）。
+    // 数据目录（`{data_dir}` 占位符的值）：有钩子或 `{data_dir}` 占位符时解析并创建
+    // （惰性，最小通用配置不触碰用户目录）。
+    let data_dir = if paths::needs_data_dir(config_path, &config) {
         let dir = paths::data_dir(config_path, &config)?;
         fs::create_dir_all(&dir)
             .map_err(|error| format!("创建数据目录 {} 失败：{error}", dir.display()))?;
@@ -2226,62 +2241,6 @@ pub fn start_services(
             true,
         );
     }
-    // 首启随机 admin 口令落到核心（T2）：核心首启只认 admin/admin，这里在核心 ready 后
-    // 用默认口令换成本地生成的随机口令。幂等、非致命：失败只告警（doctor 可见，可重试）。
-    if let Some(data_dir) = &data_dir {
-        let base = effective_rsiot_base(&config, profile.as_deref());
-        if !first_run::is_loopback_base(&base) {
-            // 远端核心的凭据不属于本机首启；只对回环核心做口令轮换。
-            emit(
-                progress,
-                "init",
-                format!("当前 profile {profile_label} 指向远端核心 {base}：跳过首启口令轮换"),
-                false,
-            );
-        } else if let Some(password) = config.app.admin_password.as_deref() {
-            // 演示形态：固定 admin/admin（不生成随机口令）。非致命：失败只告警。
-            match first_run::ensure_fixed_admin_password(&base, data_dir, "admin", password) {
-                Ok(outcome) => emit(progress, "init", outcome.describe(), false),
-                Err(error) => emit(
-                    progress,
-                    "init",
-                    format!("管理员口令校验未完成（非致命）：{error}"),
-                    false,
-                ),
-            }
-        } else {
-            match first_run::ensure_admin_rotated(data_dir, &base) {
-                Ok(None) => {}
-                Ok(Some(outcome)) => emit(progress, "init", outcome.describe(), false),
-                Err(error) => emit(
-                    progress,
-                    "init",
-                    format!(
-                        "管理员口令轮换未完成（非致命）：{error}；核心就绪后可运行 rsiotctl secure-admin 重试"
-                    ),
-                    false,
-                ),
-            }
-        }
-    }
-    // 演示工程播种（D-DEMO）：包内 seed/*/manifest.json → 回环核心（在口令就位之后）。
-    // 远端核心不播（远端有它自己的工程；且本机凭据对远端无意义）。
-    // 只补缺不覆盖。失败处置由 [app] seed_required 决定：缺省只告警（通用编排形态无种子，
-    // 不该因此起不来）；演示便携包设 true → 以 Err 收尾，让引导页/CLI 显式报错，
-    // 而不是放行进一个「页面能开但取不到数」的空工程（2026-12-29 实测的一类根因）。
-    if let Some(data_dir) = &data_dir {
-        let base = effective_rsiot_base(&config, profile.as_deref());
-        if first_run::is_loopback_base(&base) {
-            seed_demo_projects(
-                config_path,
-                &config,
-                data_dir,
-                &base,
-                config.app.seed_required.unwrap_or(false),
-                progress,
-            )?;
-        }
-    }
     // 外部钩子：post_start（服务全部就绪后；required 失败 → Err，已启动的服务保持运行）。
     hooks::run_stage(
         config_path,
@@ -2290,127 +2249,6 @@ pub fn start_services(
         data_dir.as_deref(),
         progress,
     )?;
-    Ok(())
-}
-
-/// 演示工程播种用的核心凭据：固定口令模式直接用 `[app] admin_password`；
-/// 随机口令模式取 credentials.json（见 [`first_run::seed_credentials`]）。
-pub fn demo_credentials(
-    config: &LauncherConfig,
-    data_dir: &Path,
-) -> Result<Option<(String, String)>, String> {
-    if let Some(password) = config.app.admin_password.as_deref() {
-        return Ok(Some(("admin".to_string(), password.to_string())));
-    }
-    first_run::seed_credentials(data_dir)
-}
-
-/// 对 `seed/*/manifest.json` 逐个播种（`start` 自动路径）。
-///
-/// `required = false`（缺省）：任何失败只发一行告警进度并返回 Ok —— 与旧行为一致。
-/// `required = true`：装载失败 / 凭据不可用 / 播种未完成都汇总成 Err 返回，由调用方
-/// （`start_services`）以失败收尾。凭据不可用与「无种子」都算失败：演示包要么完整可用，
-/// 要么明确报错，不能静默进空工程。
-fn seed_demo_projects(
-    config_path: &Path,
-    config: &LauncherConfig,
-    data_dir: &Path,
-    base: &str,
-    required: bool,
-    progress: &mut dyn FnMut(Progress),
-) -> Result<(), String> {
-    let seeds = provision::seed_dirs(config_path);
-    if seeds.is_empty() {
-        return if required {
-            Err("演示工程播种失败：包内未发现种子（seed/*/manifest.json）".to_string())
-        } else {
-            Ok(())
-        };
-    }
-    let credentials = match demo_credentials(config, data_dir) {
-        Ok(Some(credentials)) => credentials,
-        Ok(None) => {
-            let message = "无可用核心凭据（credentials.json 已删或口令已手改）；可设 RSIOT_DEMO_PASS 后运行 rsiotctl demo";
-            emit(
-                progress,
-                "demo",
-                if required {
-                    format!("演示工程播种失败：{message}")
-                } else {
-                    format!("跳过演示工程播种：{message}")
-                },
-                false,
-            );
-            return if required {
-                Err(message.to_string())
-            } else {
-                Ok(())
-            };
-        }
-        Err(error) => {
-            emit(
-                progress,
-                "demo",
-                format!("跳过演示工程播种（读取凭据失败）：{error}"),
-                false,
-            );
-            return if required {
-                Err(format!("读取核心凭据失败：{error}"))
-            } else {
-                Ok(())
-            };
-        }
-    };
-    let (username, password) = credentials;
-    let mut failures: Vec<String> = Vec::new();
-    for dir in seeds {
-        let seed = match provision::load_seed(&dir) {
-            Ok(seed) => seed,
-            Err(error) => {
-                failures.push(format!("{} 装载失败：{error}", dir.display()));
-                emit(
-                    progress,
-                    "demo",
-                    format!("演示工程 {} 装载失败：{error}", dir.display()),
-                    false,
-                );
-                continue;
-            }
-        };
-        let name = seed.manifest.name.clone();
-        let mut forward = |line: String| emit(progress, "demo", format!("{name}：{line}"), false);
-        match provision::provision(base, &username, &password, &seed, &mut forward) {
-            Ok(report) => {
-                emit(
-                    progress,
-                    "demo",
-                    format!("演示工程 {name}：{}", report.summary()),
-                    false,
-                );
-                // 幂等播种「部分失败」也算没播完：报告里带 errors（画面 413、实例启动失败等）。
-                if !report.ok() {
-                    failures.push(format!("{name} 播种未完成：{}", report.errors.join("；")));
-                }
-            }
-            Err(error) => {
-                failures.push(format!("{name} 播种未完成：{error}"));
-                emit(
-                    progress,
-                    "demo",
-                    format!(
-                        "演示工程 {name} 播种未完成：{error}；核心就绪后可运行 rsiotctl demo 重试"
-                    ),
-                    false,
-                );
-            }
-        }
-    }
-    if required && !failures.is_empty() {
-        return Err(format!(
-            "演示工程播种失败：{}；核心就绪后可运行 rsiotctl demo 重试",
-            failures.join(" / ")
-        ));
-    }
     Ok(())
 }
 
@@ -2555,7 +2393,16 @@ pub fn ui_snapshot(config_path: &Path) -> Result<UiSnapshot, String> {
     let base = config_dir(config_path);
     let profile = active_profile(config_path, &config)?;
     let skipped = skipped_services(&config, profile.as_deref());
-    let rsiot_base = effective_rsiot_base(&config, profile.as_deref());
+    let upstreams = effective_upstreams(&config, profile.as_deref());
+    let profile_remote = upstreams
+        .values()
+        .any(|base| !net::is_loopback_base(base));
+    let listen = config
+        .host
+        .listen
+        .clone()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "127.0.0.1:21010".to_string());
     let services = config
         .services
         .iter()
@@ -2584,7 +2431,11 @@ pub fn ui_snapshot(config_path: &Path) -> Result<UiSnapshot, String> {
         .map(|entry| WebEntryView {
             id: entry.id.clone(),
             title: entry.title.clone(),
-            url: entry.url.clone(),
+            url: if entry.url.starts_with('/') {
+                format!("http://{listen}{}", entry.url)
+            } else {
+                entry.url.clone()
+            },
             service: entry.service.clone(),
             default: entry.default,
         })
@@ -2602,10 +2453,11 @@ pub fn ui_snapshot(config_path: &Path) -> Result<UiSnapshot, String> {
         close_behavior: config.app.close_behavior,
         profile: profile.clone().unwrap_or_default(),
         profiles: config.profile.keys().cloned().collect(),
-        profile_remote: !first_run::is_loopback_base(&rsiot_base),
-        rsiot_base,
+        profile_remote,
+        upstreams,
         services,
         web_entries,
+        shell: shell_view(&config),
     })
 }
 
@@ -2675,21 +2527,20 @@ pub const EXIT_OK: i32 = 0;
 pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_RUNTIME: i32 = 3;
 
-const HELP: &str = "用法: rsiotctl [--config console.toml] <status [--json] | start [id...] | stop [id...] | init [--show-password] | secure-admin | demo [--json] | profile [name] | catalog [--json] | doctor [--json] | snapshot>
+const HELP: &str = "用法: rsiotctl [--config console.toml] <status [--json] | start [id...] | stop [id...] | hooks [--json] | hook <id> | profile [name] | catalog [--json] | doctor [--json] | snapshot>
 
   status   服务状态（默认命令）
-  start    启动服务；不点名只起核心链，可选程序须 start <id>；核心就绪后自动播种 seed/ 演示工程
-  stop     停止服务；不点名停止全部
-  init     首启生成 rsiot.toml / host.toml / credentials.json（幂等）
-  secure-admin  把 credentials.json 的随机口令应用到核心（start 后自动执行；失败可重试）
-  demo [--json]  把 seed/*/manifest.json 的模型/设备/实例/画面幂等灌进核心（只补缺不覆盖；
-             核心须在运行；口令取 credentials.json，不可用时读环境变量 RSIOT_DEMO_PASS）
-  profile [name]  查看/切换 profile（local|remote…）：重写 host.toml 并重启宿主，远端跳过本地核心
+  start    启动服务；不点名只起核心链，可选程序须 start <id>；按序执行 [[hooks]] 的 pre/post_start
+  stop     停止服务；不点名停止全部；按序执行 [[hooks]] 的 pre/post_stop
+  hooks [--json]  列出 [[hooks]]（id/stage/program/required）
+  hook <id>  单独执行一个钩子（取编排锁，输出逐行打印；失败退出码 3）
+  profile [name]  查看/切换 profile（local|remote…）：切换上游覆盖并重启需重载的服务
   catalog [--json]  列出 [catalog] 服务模板、是否启用与引用实例
-  doctor   自检：配置 / profile / 数据目录 / 程序 / 端口 / 可写性（发现问题退出码 3）
+  doctor   自检：配置 / profile / 数据目录 / 程序 / 端口 / 钩子程序 / 可写性（发现问题退出码 3）
   snapshot UI 快照（JSON）
 
-退出码：0 成功；2 用法或配置错误；3 运行失败或 doctor 发现问题。";
+退出码：0 成功；2 用法或配置错误；3 运行失败或 doctor 发现问题。"
+;
 
 /// 带退出码的 CLI 错误。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2793,9 +2644,16 @@ pub fn doctor(config_path: &Path) -> Result<DoctorReport, String> {
     match active_profile(config_path, &config) {
         Ok(profile) => {
             let skipped = skipped_services(&config, profile.as_deref());
-            let base = effective_rsiot_base(&config, profile.as_deref());
-            let mut detail = base.clone();
-            if !first_run::is_loopback_base(&base) {
+            let upstreams = effective_upstreams(&config, profile.as_deref());
+            let mut detail = format!(
+                "upstreams: {}",
+                upstreams
+                    .iter()
+                    .map(|(name, base)| format!("{name}={base}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            if upstreams.values().any(|base| !net::is_loopback_base(base)) {
                 detail.push_str("（远端核心）");
             }
             if !skipped.is_empty() {
@@ -2813,46 +2671,20 @@ pub fn doctor(config_path: &Path) -> Result<DoctorReport, String> {
         Err(error) => report.push("profile", "fail", "-", error),
     }
 
-    // 演示工程种子：缺席不是问题（通用编排形态）；存在则必须可装载（manifest 可解析、画面文件齐、
-    // ≤128 KiB）——否则 start 时播种必失败，提前在 doctor 可见。
-    let seeds = provision::seed_dirs(config_path);
-    if seeds.is_empty() {
-        report.push("seed", "absent", "-", "无演示工程（seed/ 下无 manifest）");
-    }
-    for dir in seeds {
-        let name = dir
-            .file_name()
-            .map(|value| value.to_string_lossy().to_string())
-            .unwrap_or_else(|| dir.display().to_string());
-        match provision::load_seed(&dir) {
-            Ok(seed) => report.push(
-                "seed",
-                "ok",
-                name,
-                format!(
-                    "模型 {} 设备 {} 实例 {} 画面 {}",
-                    seed.manifest.models.len(),
-                    seed.manifest.devices.len(),
-                    seed.manifest.instances.len(),
-                    seed.screens.len()
-                ),
-            ),
-            Err(error) => report.push("seed", "fail", name, error),
-        }
-    }
-
     let portable = config_path
         .parent()
-        .is_some_and(|base| base.join(first_run::PORTABLE_MARKER).is_file());
-    let data_dir = if config.app.first_run {
-        match first_run::data_dir(config_path, &config) {
+        .is_some_and(|base| base.join(paths::PORTABLE_MARKER).is_file());
+    let data_dir = if paths::needs_data_dir(config_path, &config) {
+        match paths::data_dir(config_path, &config) {
             Ok(dir) => {
-                report.push(
-                    "data",
-                    "ok",
-                    dir.display(),
-                    if portable { "portable" } else { "per-user" },
-                );
+                let mode = if config.app.data_dir.is_some() {
+                    "explicit"
+                } else if portable {
+                    "portable"
+                } else {
+                    "per-user"
+                };
+                report.push("data", "ok", dir.display(), mode);
                 Some(dir)
             }
             Err(error) => {
@@ -2861,62 +2693,11 @@ pub fn doctor(config_path: &Path) -> Result<DoctorReport, String> {
             }
         }
     } else {
-        report.push("data", "disabled", "-", "未开启 [app] first_run");
+        report.push("data", "unused", "-", "无数据目录需求");
         None
     };
     match &data_dir {
         Some(dir) => {
-            for file in ["rs-iot.toml", "host.toml"] {
-                let path = dir.join(file);
-                if path.is_file() {
-                    report.push(file, "ok", path.display(), "");
-                } else {
-                    report.push(
-                        file,
-                        "pending",
-                        path.display(),
-                        "运行 rsiotctl init（或 start）生成",
-                    );
-                }
-            }
-            // 凭据文件：不仅看存在，还要看随机口令是否已真正应用到核心。
-            let creds = dir.join("credentials.json");
-            match first_run::read_credentials(&creds) {
-                Err(error) => report.push("credentials.json", "fail", creds.display(), error),
-                Ok(None) => report.push(
-                    "credentials.json",
-                    "pending",
-                    creds.display(),
-                    "运行 rsiotctl init（或 start）生成",
-                ),
-                Ok(Some((username, _))) => {
-                    let applied = std::fs::read_to_string(&creds)
-                        .ok()
-                        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-                        .map(|value| value["applied"].clone())
-                        .unwrap_or(serde_json::Value::Null);
-                    match applied {
-                        serde_json::Value::Bool(true) => report.push(
-                            "credentials.json",
-                            "ok",
-                            creds.display(),
-                            format!("{username} 口令已应用到核心"),
-                        ),
-                        serde_json::Value::String(_) => report.push(
-                            "credentials.json",
-                            "ok",
-                            creds.display(),
-                            "核心口令已手动修改；凭据文件可删除",
-                        ),
-                        _ => report.push(
-                            "credentials.json",
-                            "pending",
-                            creds.display(),
-                            "尚未应用到核心：start 后自动轮换，或运行 rsiotctl secure-admin",
-                        ),
-                    }
-                }
-            }
             probe_writable(dir)
                 .map(|_| report.push("writable", "ok", dir.display(), ""))
                 .unwrap_or_else(|error| report.push("writable", "fail", dir.display(), error));
@@ -2926,6 +2707,28 @@ pub fn doctor(config_path: &Path) -> Result<DoctorReport, String> {
             probe_writable(&dir)
                 .map(|_| report.push("writable", "ok", dir.display(), "状态目录"))
                 .unwrap_or_else(|error| report.push("writable", "fail", dir.display(), error));
+        }
+    }
+
+    for hook in &config.hooks {
+        let program = resolve_program(config_path, &hook.program);
+        let raw = hook.program.trim();
+        let looks_like_path = raw.starts_with('.')
+            || raw.starts_with('/')
+            || raw.starts_with('\\')
+            || raw.contains('/')
+            || raw.contains('\\');
+        let found = program.is_file() || (!looks_like_path && found_in_path(raw));
+        let kind = format!("hook:{}", hook.id);
+        if found {
+            report.push(&kind, "ok", program.display(), "");
+        } else {
+            report.push(
+                &kind,
+                "missing",
+                program.display(),
+                format!("program = {raw:?}"),
+            );
         }
     }
 
@@ -3009,97 +2812,10 @@ fn probe_writable(dir: &Path) -> Result<(), String> {
 }
 
 /// `init`：首启生成（幂等）；`--json` 机器可读；`--show-password` 才把口令打到 stdout。
-fn init(
-    config_path: &Path,
-    config: &LauncherConfig,
-    json: bool,
-    show_password: bool,
-) -> Result<(), String> {
-    let outcome = first_run::ensure(config_path, config)?;
-    let portable = config_path
-        .parent()
-        .is_some_and(|base| base.join(first_run::PORTABLE_MARKER).is_file());
-    let mode = if portable { "portable" } else { "per-user" };
-    let fixed = config.app.admin_password.clone();
-    let credentials = if fixed.is_some() {
-        None // 固定口令形态：无凭据文件
-    } else {
-        first_run::read_credentials(&outcome.credentials)?
-    };
-    let label = |created: bool| if created { "已生成" } else { "已存在" };
-    if let Some(password) = fixed {
-        if json {
-            let value = serde_json::json!({
-                "data_dir": outcome.data_dir,
-                "mode": mode,
-                "admin_password": password,
-                "rsiot_toml": {"path": outcome.rsiot_toml, "created": outcome.created.rsiot_toml},
-                "host_toml": {"path": outcome.host_toml, "created": outcome.created.host_toml},
-            });
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-            );
-        } else {
-            println!("数据目录：{}（{mode}）", outcome.data_dir.display());
-            println!(
-                "rs-iot.toml	{}	{}",
-                label(outcome.created.rsiot_toml),
-                outcome.rsiot_toml.display()
-            );
-            println!(
-                "host.toml	{}	{}",
-                label(outcome.created.host_toml),
-                outcome.host_toml.display()
-            );
-            println!("管理员口令：{password}（[app] admin_password 固定，无凭据文件/首启弹框）");
-        }
-        return Ok(());
-    }
-    if json {
-        let value = serde_json::json!({
-            "data_dir": outcome.data_dir,
-            "mode": mode,
-            "rsiot_toml": {"path": outcome.rsiot_toml, "created": outcome.created.rsiot_toml},
-            "host_toml": {"path": outcome.host_toml, "created": outcome.created.host_toml},
-            "credentials": {"path": outcome.credentials, "created": outcome.created.credentials},
-            "password": if show_password { credentials.as_ref().map(|(_, p)| p) } else { None },
-        });
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?
-        );
-    } else {
-        println!("数据目录：{}（{mode}）", outcome.data_dir.display());
-        println!(
-            "rs-iot.toml\t{}\t{}",
-            label(outcome.created.rsiot_toml),
-            outcome.rsiot_toml.display()
-        );
-        println!(
-            "host.toml\t{}\t{}",
-            label(outcome.created.host_toml),
-            outcome.host_toml.display()
-        );
-        println!(
-            "credentials.json\t{}\t{}（0600；桌面壳首启展示，勾选已改密后自删）",
-            label(outcome.created.credentials),
-            outcome.credentials.display()
-        );
-        if show_password {
-            if let Some((user, password)) = credentials {
-                println!("{user} 初始口令：{password}");
-            }
-        }
-    }
-    Ok(())
-}
-
 /// CLI 入口：返回进程退出码（见 [`EXIT_OK`] / [`EXIT_USAGE`] / [`EXIT_RUNTIME`]）。
 pub fn run_cli(args: &[String]) -> Result<i32, CliError> {
     let mut config_arg: Option<PathBuf> = None;
     let mut json = false;
-    let mut show_password = false;
     let mut positional = Vec::new();
     let mut index = 0;
     while index < args.len() {
@@ -3117,7 +2833,6 @@ pub fn run_cli(args: &[String]) -> Result<i32, CliError> {
                 config_arg = Some(PathBuf::from(value));
             }
             "--json" => json = true,
-            "--show-password" => show_password = true,
             "-h" | "--help" => {
                 println!("{HELP}");
                 return Ok(EXIT_OK);
@@ -3175,25 +2890,26 @@ pub fn run_cli(args: &[String]) -> Result<i32, CliError> {
             );
             Ok(EXIT_OK)
         }
-        "init" => {
-            init(&config_path, &config, json, show_password).map_err(CliError::runtime)?;
-            Ok(EXIT_OK)
-        }
+        "init" | "secure-admin" | "demo" => Err(CliError::usage(format!(
+            "命令 {command} 已移除：请改用适配脚本（如 bin/rsiot-init）或 `rsiotctl hook <id>` 运行 [[hooks]]"
+        ))),
         "profile" => {
             match ids.first() {
                 None => {
                     let profile = active_profile(&config_path, &config).map_err(CliError::runtime)?;
                     let skipped = skipped_services(&config, profile.as_deref());
-                    let base = effective_rsiot_base(&config, profile.as_deref());
+                    let upstreams = effective_upstreams(&config, profile.as_deref());
                     println!("活动 profile：{}", profile.as_deref().unwrap_or("<default>"));
-                    println!(
-                        "  rsiot_base：{base}{}",
-                        if first_run::is_loopback_base(&base) {
-                            ""
-                        } else {
-                            "（远端核心）"
-                        }
-                    );
+                    for (name, base) in &upstreams {
+                        println!(
+                            "  upstream {name}：{base}{}",
+                            if net::is_loopback_base(base) {
+                                ""
+                            } else {
+                                "（远端）"
+                            }
+                        );
+                    }
                     let mut names: Vec<String> = skipped.into_iter().collect();
                     names.sort();
                     println!("  跳过服务：{}", if names.is_empty() { "-".to_string() } else { names.join(", ") });
@@ -3218,14 +2934,6 @@ pub fn run_cli(args: &[String]) -> Result<i32, CliError> {
                             "-".to_string()
                         } else {
                             report.skipped.join(", ")
-                        }
-                    );
-                    println!(
-                        "  host.toml：{}",
-                        if report.host_rewritten {
-                            "已按 profile 重写 rsiot_base"
-                        } else {
-                            "无需改写"
                         }
                     );
                     println!(
@@ -3266,98 +2974,38 @@ pub fn run_cli(args: &[String]) -> Result<i32, CliError> {
             }
             Ok(EXIT_OK)
         }
-        "secure-admin" => {
-            if !config.app.first_run {
-                return Err(CliError::usage(
-                    "console.toml 未开启 [app] first_run：无需首启口令轮换",
-                ));
-            }
-            let data_dir = first_run::data_dir(&config_path, &config).map_err(CliError::runtime)?;
-            let base = config
-                .host
-                .rsiot_base
-                .clone()
-                .unwrap_or_else(|| "http://127.0.0.1:21000".to_string());
-            if let Some(password) = config.app.admin_password.as_deref() {
-                let outcome =
-                    first_run::ensure_fixed_admin_password(&base, &data_dir, "admin", password)
-                        .map_err(CliError::runtime)?;
-                println!("{}", outcome.describe());
-                return Ok(EXIT_OK);
-            }
-            match first_run::ensure_admin_rotated(&data_dir, &base).map_err(CliError::runtime)? {
-                None => println!("无需轮换：凭据文件不存在或口令已应用"),
-                Some(outcome) => println!("{}", outcome.describe()),
-            }
-            Ok(EXIT_OK)
-        }
-        "demo" => {
-            // 演示工程播种（手动/重试路径；start 已自动跑过一次）。只对回环核心。
-            let base = effective_rsiot_base(&config, active_profile(&config_path, &config).ok().flatten().as_deref());
-            if !first_run::is_loopback_base(&base) {
-                return Err(CliError::usage(format!(
-                    "demo 只对回环核心（当前 {base} 指向远端；远端工程请在其本机播种）"
-                )));
-            }
-            let seeds = provision::seed_dirs(&config_path);
-            if seeds.is_empty() {
-                return Err(CliError::usage(format!(
-                    "未发现演示工程种子（{} 下无 seed/<name>/manifest.json）",
-                    config_path.parent().unwrap_or(Path::new(".")).display()
-                )));
-            }
-            let data_dir = first_run::data_dir(&config_path, &config).map_err(CliError::runtime)?;
-            let credentials = match demo_credentials(&config, &data_dir) {
-                Ok(Some(credentials)) => Some(credentials),
-                Ok(None) => None,
-                Err(error) => return Err(CliError::runtime(error)),
-            }
-            .or_else(|| {
-                std::env::var("RSIOT_DEMO_PASS")
-                    .ok()
-                    .filter(|pass| !pass.is_empty())
-                    .map(|pass| ("admin".to_string(), pass))
-            });
-            let Some((username, password)) = credentials else {
-                return Err(CliError::usage(
-                    "无可用核心凭据：credentials.json 不存在或口令已手改；请设 RSIOT_DEMO_PASS=<核心 admin 口令> 后重试",
-                ));
-            };
-            let mut reports = Vec::new();
-            let mut load_errors = Vec::new();
-            for dir in seeds {
-                match provision::load_seed(&dir) {
-                    Ok(seed) => {
-                        let report = provision::provision(&base, &username, &password, &seed, &mut |_| {})
-                            .map_err(CliError::runtime)?;
-                        reports.push(report);
-                    }
-                    Err(error) => load_errors.push(format!("{}：{error}", dir.display())),
-                }
-            }
+        "hooks" => {
             if json {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
-                        "base": base,
-                        "reports": reports,
-                        "load_errors": load_errors,
-                    }))
-                    .map_err(|error| CliError::runtime(error.to_string()))?
+                    serde_json::to_string_pretty(&config.hooks)
+                        .map_err(|error| CliError::runtime(error.to_string()))?
                 );
             } else {
-                for report in &reports {
-                    println!("{}（{}）：{}", report.name, base, report.summary());
-                    for error in &report.errors {
-                        println!("  失败：{error}");
-                    }
-                }
-                for error in &load_errors {
-                    println!("装载失败：{error}");
+                println!("{:<16} {:<12} {:<28} required", "id", "stage", "program");
+                for hook in &config.hooks {
+                    println!(
+                        "{:<16} {:<12} {:<28} {}",
+                        hook.id,
+                        hook.stage.as_str(),
+                        hook.program,
+                        if hook.is_required() { "yes" } else { "no" }
+                    );
                 }
             }
-            let failed = load_errors.len() + reports.iter().map(|report| report.errors.len()).sum::<usize>();
-            Ok(if failed == 0 { EXIT_OK } else { EXIT_RUNTIME })
+            Ok(EXIT_OK)
+        }
+        "hook" => {
+            let Some(id) = ids.first() else {
+                return Err(CliError::usage("用法: rsiotctl hook <id>"));
+            };
+            let _lock =
+                OrchestratorLock::acquire(&config_path, &config).map_err(CliError::runtime)?;
+            hooks::run_hook_by_id(&config_path, &config, id, &mut |progress| {
+                println!("{}\t{}", progress.step, progress.message);
+            })
+            .map_err(CliError::runtime)?;
+            Ok(EXIT_OK)
         }
         "doctor" => {
             let report = doctor(&config_path).map_err(CliError::runtime)?;

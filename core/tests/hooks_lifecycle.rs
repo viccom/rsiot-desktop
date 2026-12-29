@@ -187,3 +187,36 @@ skip = ["svc"]
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[cfg(unix)]
+#[test]
+fn service_args_expand_all_placeholders() {
+    let dir = temp_dir("placeholders");
+    fs::write(dir.join("portable.marker"), b"").unwrap();
+    let path = dir.join("console.toml");
+    fs::write(
+        &path,
+        r#"
+[[services]]
+id = "svc"
+program = "sh"
+args = [
+  "-c",
+  "echo {config_path} > cfg.txt; echo {state_dir} > state.txt; echo {log_dir} > log.txt; echo {data_dir} > data.txt; sleep 60",
+]
+stop_timeout_ms = 2000
+"#,
+    )
+    .unwrap();
+    start_services(&path, None, &mut |_| {}).expect("start ok");
+    let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap().trim().to_string();
+    assert_eq!(read("cfg.txt"), path.display().to_string());
+    assert_eq!(read("state.txt"), dir.join(".desktop-console").display().to_string());
+    assert_eq!(
+        read("log.txt"),
+        dir.join(".desktop-console/logs").display().to_string()
+    );
+    assert_eq!(read("data.txt"), dir.join("data").display().to_string());
+    stop_services(&path, None, &mut |_| {}).expect("stop ok");
+    let _ = fs::remove_dir_all(&dir);
+}

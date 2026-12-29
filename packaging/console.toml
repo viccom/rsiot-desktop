@@ -5,12 +5,16 @@
 #
 # 便携包布局（2026-12-29 用户裁决，verify-package-shape.sh 锁定形状）：
 #   rsiot-desktop.exe      包根唯一可执行文件（壳）
-#   bin/                   rsiotctl.exe / webapp-host.exe / rs-iot.exe / simulator.exe（未来托管后台程序同置）
+#   bin/                   rsiotctl.exe / webapp-host.exe / rs-iot.exe / simulator.exe / rsiot-init.exe
 #   simulator/             plant.demo.yaml + scripts/*.lua（仿真器自己的配置，cwd 指向此目录）
 #   web/ shell/ seed/      前端 / 外壳页 / 演示工程种子
 #   console.toml           本文件；data/ logs/ .rsiot-desktop/ 运行期生成
+#
+# 初始化/口令/演示工程播种由 [[hooks]] 调用外部程序 bin/rsiot-init（Go 单二进制）完成；
+# 适配包专用参数在 [vars.rsiot]。
 
 [app]
+id = "rsiot-desktop"
 title = "rs-iot 桌面"
 auto_start = true
 auto_open = true
@@ -23,16 +27,29 @@ close_behavior = "tray"
 state_dir = ".rsiot-desktop"
 log_dir = "logs"
 default_profile = "local"
-# 首启生成（T2）：首次 start/init 在数据目录生成 rsiot.toml / host.toml（强随机 jwt_secret）。
-# 包根有 portable.marker → ./data，否则 per-user。服务 args 里的 {data_dir} 由内核替换。
-first_run = true
-# 演示便携包：固定管理员口令 admin/admin（不生成随机口令、无 credentials.json、无首启弹框）；
-# start 会确保核心 admin 口令等于它，演示工程播种用它登录。
-admin_password = "admin"
-# 九屏演示工程是这个包的「数据」：播种失败就必须让 start 失败并在引导页显示原因，
-# 不能放行进一个「页面能开但取不到数」的空工程（2026-12-29 实测的一类根因）。
-# 通用编排形态（无 seed/）保持缺省 false，不因缺种子而起不来。
-seed_required = true
+
+[app.window]
+width = 900
+height = 900
+min_width = 640
+min_height = 560
+
+# 外壳页顶栏（菜单栏 = 网页顶栏）：开关与文案
+[shell]
+dir = "shell"
+show_title = true
+show_nav = true
+show_profile = true
+show_services = true
+show_exit = true
+
+[shell.labels]
+start = "启动核心链"
+stop = "停止全部"
+exit = "完全退出"
+services = "服务"
+refresh = "刷新"
+close_note = "「停止全部」只停后台服务（rs-iot 核心、仿真器）；Web 宿主是常驻控制台，不在此列表、也不参与停止。"
 
 # --- 服务目录（D9）：随包内置模板，实例只写 id/name 与覆盖项 ---
 [catalog.rsiot]
@@ -46,13 +63,13 @@ stop_timeout_ms = 8_000
 # 常驻控制台：可执行文件在 bin/（与其他托管后台程序同置，包根只留壳）。「停止全部」**不**停它
 #（外壳页就是它提供的，停了页面即成僵尸）；全停靠托盘右键 / 面板「完全退出」或 CLI rsiotctl stop。
 program = "bin/webapp-host.exe"
-args = ["--config", "{data_dir}/host.toml"]
-# 控制面 /__ctl/* 与顶层外壳页 /__shell 要读 **console.toml**（web_entries / app），
-# 而非 --config 那份 host.toml。{config_path} 由内核展开为 console.toml 绝对路径。
-env = { RSIOT_DESKTOP_CONFIG = "{config_path}" }
+# 宿主直读 console.toml（路由表 / web_entries / /__ctl 同一份配置）；{config_path} 由内核展开。
+args = ["--config", "{config_path}"]
 health = "http://127.0.0.1:21010/"
 start_timeout_ms = 20_000
 stop_timeout_ms = 5_000
+resident = true
+reload_on_profile = true
 
 [catalog.simulator]
 program = "bin/simulator"
@@ -73,8 +90,8 @@ stop_timeout_ms = 5_000
 #    取数为空，只能等播种阶段的 `/startinst` 兜回（多一次失败窗口，且失败被静默）。
 # 2) 宿主排在最后并依赖前两者。引导页以「全部 required 服务健康」为进入外壳的门槛，把整条链
 #    挂在宿主之前，进入外壳时三套前端与两个反代目标都已就绪，不会再出现「页面能打开、接口 502」。
-# 演示工程（模型/设备/实例/九屏画面）由 seed/ninescreen 在核心就绪后经 rsiotctl 自动灌进
-# 核心（只补缺不覆盖；手动重跑：rsiotctl demo）。
+# 演示工程（模型/设备/实例/九屏画面）由 seed/ninescreen 在核心就绪后经 rsiot-init 自动灌进
+# 核心（只补缺不覆盖；手动重跑：bin/rsiot-init seed）。
 [[services]]
 id = "simulator"
 name = "协议仿真器"
@@ -91,55 +108,115 @@ name = "Web 宿主（管理台 + HMI + 仿真台）"
 template = "host"
 depends_on = ["simulator", "rsiot"]
 
-# --- 单口同源宿主挂载点（webapp-host 读取；本文件可为单一事实源）---
+# --- 外部生命周期钩子（取代内置 first_run / 口令轮换 / 演示播种）---
+[[hooks]]
+id = "rsiot-init"
+name = "生成 rs-iot 配置"
+stage = "pre_start"
+program = "bin/rsiot-init"
+args = ["init"]
+
+[[hooks]]
+id = "rsiot-secure-admin"
+name = "管理员口令"
+stage = "post_start"
+program = "bin/rsiot-init"
+args = ["secure-admin"]
+required = false                     # 非致命（与旧行为一致）；seed 会再判定
+
+[[hooks]]
+id = "rsiot-seed"
+name = "演示工程"
+stage = "post_start"
+program = "bin/rsiot-init"
+args = ["seed"]
+required = true                      # 取代旧 [app] seed_required = true
+
+# --- 单口同源宿主（声明式路由表）---
 [host]
 listen = "127.0.0.1:21010"
-rsiot_base = "http://127.0.0.1:21000"        # /api/rsiot/* 与 /api/gw/login 反代目标（profile 可覆盖）
-simulator_base = "http://127.0.0.1:21030"    # /api/sim/* 反代目标
+api_prefixes = ["/api"]
 
-[host.mounts]
-admin = "web/admin"    # / 前缀
-hmi = "web/hmi"        # /hmi 前缀（资源本就 /hmi/assets|models）
-sim = "web/sim"        # /sim 前缀（资源 /sim/assets）
-shell = "shell"   # 宿主同源外壳页（顶层直载；导航 + iframe）
+[host.upstreams]
+core = "http://127.0.0.1:21000"        # /api/rsiot/* 与 /api/gw/login 反代目标（profile 可覆盖）
+sim = "http://127.0.0.1:21030"         # /api/sim/* 反代目标
 
-# --- 外壳导航入口（webapp-host 渲染到外壳页顶栏）---
+[[host.static]]
+mount = "/"
+dir = "web/admin"
+spa = true
+
+[[host.static]]
+mount = "/hmi"
+dir = "web/hmi"
+spa = true
+
+[[host.static]]
+mount = "/sim"
+dir = "web/sim"
+spa = true
+
+[[host.proxy]]
+mount = "/api/rsiot"
+upstream = "core"
+strip = "/api/rsiot"
+
+[[host.proxy]]
+match = "exact"
+mount = "/api/gw/login"
+upstream = "core"
+target = "/api/v1/user/login"
+
+[[host.proxy]]
+mount = "/api/sim"
+upstream = "sim"
+strip = "/api/sim"
+add_prefix = "/api/v1"
+
+# --- 外壳导航入口（webapp-host 渲染到外壳页顶栏；相对 url 以 [host].listen 补全）---
 [[web_entries]]
 id = "admin"
 title = "管理台"
-url = "http://127.0.0.1:21010/"
+url = "/"
 service = "host"
 default = true
 
 [[web_entries]]
 id = "hmi"
 title = "HMI 组态"
-url = "http://127.0.0.1:21010/hmi/"
+url = "/hmi/"
 service = "host"
 
 [[web_entries]]
 id = "simulator"
 title = "协议仿真台"
-url = "http://127.0.0.1:21010/sim/"
+url = "/sim/"
 service = "simulator"
 
-# --- [rsiot]：透传进首启生成的 rs-iot.toml（Hub 脚本市场 / DMP 设备模型平台）---
-# 演示包开箱即可用「云端市场」：Hub 与 DMP 都是 px 上的公开测试平台。
-[rsiot]
+# --- profile（D6）：本地/远程核心切换（rsiotctl profile [name]）---
+[profile.local]
+skip = []
+
+# [profile.remote] 默认屏蔽（保留示例，按现场启用后再取消注释）：
+# 远端核心：本地 rsiot 跳过（不启动、运行中则停止），宿主反代到远端并重启；
+# 远端核心不做本机首启口令轮换。
+# [profile.remote]
+# skip = ["rsiot"]
+# [profile.remote.upstreams]
+# core = "http://10.0.0.1:20000"
+
+# --- 适配包专用配置（core 不解释；rsiot-init 从钩子上下文 JSON 的 vars.rsiot 读取）---
+[vars.rsiot]
+api_port = 21000
+lux_port = 21001
+# 演示便携包：固定管理员口令 admin/admin（不生成随机口令、无 credentials.json、无首启弹框）；
+# 删掉本行则回落到随机口令 + credentials.json 首启弹框流程。
+admin_password = "admin"
+seed_dir = "seed"
+# Hub 脚本市场 / DMP 设备模型平台（px 公开测试平台）
 lua_package_catalog_url = "https://luascr.px.metme.top/catalog"
 lua_package_verify_keys = ["748846d5147e52dba4ae520a28d8315c8b5227a7bb9bca2f0238d93d2b229890"]
 devmodel_catalog_url = "https://models.px.metme.top"
 devmodel_projection = "rs-iot-edge@3"
 # DMP Bearer token：占位符，打包时由 RSIOT_DMP_TOKEN 注入（不提交公开仓）；未注入则此行被删除（DMP 显示未配置）。
 devmodel_catalog_token = "__RSIOT_DMP_TOKEN__"
-
-# --- profile（D6）：本地/远程核心切换（rsiotctl profile [name]）---
-[profile.local]
-rsiot_base = "http://127.0.0.1:21000"
-
-# [profile.remote] 默认屏蔽（保留示例，按现场启用后再取消注释）：
-# 远端核心：本地 rsiot 跳过（不启动、运行中则停止），宿主反代到远端并重启；
-# 远端核心不做本机首启口令轮换。
-# [profile.remote]
-# rsiot_base = "http://10.0.0.1:20000"
-# skip = ["rsiot"]

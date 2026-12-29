@@ -1,15 +1,15 @@
-//! TCA-D6：profile 本地/远程核心切换。
+//! TCA-D6：profile 本地/远程核心切换（通用化后）。
 //!
-//! - 活动 profile：env `RSIOT_DESKTOP_PROFILE` > 状态文件 `<state_dir>/profile` > `[app].default_profile` > `local`
+//! - 活动 profile：env > 状态文件 `<state_dir>/profile` > `[app].default_profile` > `local`
 //! - `skip`：该 profile 下跳过的服务（remote 跳过本地核心）；`start` 不拉起、显式点名报错
-//! - `host.toml` 的 `rsiot_base` 随 profile 重写并重启宿主（引用 host.toml 的服务）
-//! - 非回环核心不做首启口令轮换（远端核心的凭据不属于本机）
+//! - `profile.<name>.upstreams` 覆盖 `[host.upstreams]`；`reload_on_profile` 的服务（如宿主）
+//!   在切换时重启（不再生成/改写 host.toml）
+//! - `profile_remote` = 生效上游中存在非回环基址
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rsiot_desktop_core::first_run;
-use rsiot_desktop_core::{active_profile_with, load_config};
+use rsiot_desktop_core::{active_profile_with, effective_upstreams, load_config};
 
 // 启动真实进程的用例只在 unix 跑（夹具是 `sh -c sleep`）；其余断言与平台无关。
 #[cfg(unix)]
@@ -33,16 +33,12 @@ fn temp_dir(name: &str) -> PathBuf {
 
 fn console(dir: &Path) -> PathBuf {
     fs::write(dir.join("portable.marker"), b"").unwrap();
-    for rel in ["web/admin", "web/hmi", "web/sim"] {
-        fs::create_dir_all(dir.join(rel)).unwrap();
-    }
     let path = dir.join("console.toml");
     fs::write(
         &path,
         r#"
 [app]
 title = "Profile"
-first_run = true
 default_profile = "local"
 state_dir = ".rsiot-desktop"
 
@@ -53,8 +49,9 @@ stop_timeout_ms = 2000
 
 [catalog.host]
 program = "sh"
-args = ["-c", "sleep 60", "{data_dir}/host.toml"]
+args = ["-c", "sleep 60"]
 stop_timeout_ms = 2000
+reload_on_profile = true
 
 [[services]]
 id = "rsiot"
@@ -69,20 +66,17 @@ depends_on = ["rsiot"]
 
 [host]
 listen = "127.0.0.1:21010"
-rsiot_base = "http://127.0.0.1:21000"
-simulator_base = "http://127.0.0.1:21030"
 
-[host.mounts]
-admin = "web/admin"
-hmi = "web/hmi"
-sim = "web/sim"
+[host.upstreams]
+core = "http://127.0.0.1:21000"
 
 [profile.local]
-rsiot_base = "http://127.0.0.1:21000"
 
 [profile.remote]
-rsiot_base = "http://10.0.0.1:20000"
 skip = ["rsiot"]
+
+[profile.remote.upstreams]
+core = "http://10.0.0.1:20000"
 "#,
     )
     .unwrap();
@@ -162,17 +156,31 @@ fn active_profile_resolution_order_and_validation() {
 }
 
 #[test]
-fn effective_rsiot_base_follows_profile_and_loopback_is_detected() {
-    assert!(first_run::is_loopback_base("http://127.0.0.1:21000"));
-    assert!(first_run::is_loopback_base("http://localhost:21000"));
-    assert!(first_run::is_loopback_base("http://[::1]:21000"));
-    assert!(!first_run::is_loopback_base("http://10.0.0.1:20000"));
-    assert!(!first_run::is_loopback_base("garbage"));
+fn effective_upstreams_follow_profile_and_loopback_is_detected() {
+    use rsiot_desktop_core::net::is_loopback_base;
+    let dir = temp_dir("upstreams");
+    let config = load_config(&console(&dir)).unwrap();
+    let local = effective_upstreams(&config, Some("local"));
+    assert_eq!(
+        local.get("core").map(String::as_str),
+        Some("http://127.0.0.1:21000")
+    );
+    let remote = effective_upstreams(&config, Some("remote"));
+    assert_eq!(
+        remote.get("core").map(String::as_str),
+        Some("http://10.0.0.1:20000")
+    );
+    assert!(is_loopback_base("http://127.0.0.1:21000"));
+    assert!(is_loopback_base("http://localhost:21000"));
+    assert!(is_loopback_base("http://[::1]:21000"));
+    assert!(!is_loopback_base("http://10.0.0.1:20000"));
+    assert!(!is_loopback_base("garbage"));
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
 #[test]
-fn switching_to_remote_skips_local_core_rewrites_host_toml_and_restarts_host() {
+fn switching_to_remote_skips_local_core_and_restarts_reload_services() {
     let dir = temp_dir("switch");
     let config = console(&dir);
     assert_eq!(
@@ -187,22 +195,21 @@ fn switching_to_remote_skips_local_core_rewrites_host_toml_and_restarts_host() {
     assert!(local["rsiot"].alive && local["host"].alive);
     assert!(!local["rsiot"].skipped && !local["host"].skipped);
     let host_pid_local = local["host"].pid.unwrap();
-    let host_toml = dir.join("data/host.toml");
-    assert!(fs::read_to_string(&host_toml)
-        .unwrap()
-        .contains("rsiot_base = \"http://127.0.0.1:21000\""));
+    // 通用化后不再生成 host.toml
+    assert!(
+        !dir.join("data/host.toml").exists(),
+        "不再生成 host.toml 中间文件"
+    );
 
-    // ---- 切到 remote：本地核心停止（skipped）、host.toml 指向远端、宿主重启 ----
+    // ---- 切到 remote：本地核心停止（skipped）、需重载的服务（宿主）重启 ----
     let report = switch_profile(&config, "remote").expect("switch to remote");
     assert_eq!(report.profile, "remote");
     assert_eq!(report.skipped, vec!["rsiot".to_string()]);
     assert!(
-        report.host_rewritten,
-        "host.toml 的 rsiot_base 必须随 profile 重写"
+        report.restarted.iter().any(|id| id == "host"),
+        "reload_on_profile 的宿主应重启：{:?}",
+        report.restarted
     );
-    assert!(fs::read_to_string(&host_toml)
-        .unwrap()
-        .contains("rsiot_base = \"http://10.0.0.1:20000\""));
     assert!(
         fs::read_to_string(dir.join(".rsiot-desktop/profile"))
             .unwrap()
@@ -225,7 +232,7 @@ fn switching_to_remote_skips_local_core_rewrites_host_toml_and_restarts_host() {
     assert_ne!(
         remote["host"].pid,
         Some(host_pid_local),
-        "宿主必须重启以加载新 host.toml"
+        "宿主必须重启以加载新 profile 的上游覆盖"
     );
 
     // 显式点名被跳过的服务 → 明确报错
@@ -235,7 +242,7 @@ fn switching_to_remote_skips_local_core_rewrites_host_toml_and_restarts_host() {
         "{error}"
     );
 
-    // 快照暴露 profile 信息
+    // 快照暴露 profile 与生效上游
     let snapshot = ui_snapshot(&config).unwrap();
     assert_eq!(snapshot.profile, "remote");
     assert_eq!(
@@ -243,6 +250,10 @@ fn switching_to_remote_skips_local_core_rewrites_host_toml_and_restarts_host() {
         vec!["local".to_string(), "remote".to_string()]
     );
     assert!(snapshot.profile_remote);
+    assert_eq!(
+        snapshot.upstreams.get("core").map(String::as_str),
+        Some("http://10.0.0.1:20000")
+    );
     assert!(
         snapshot
             .services
@@ -252,23 +263,13 @@ fn switching_to_remote_skips_local_core_rewrites_host_toml_and_restarts_host() {
             .skipped
     );
 
-    // 非回环核心不做口令轮换：凭据保持未应用（不会去连 10.0.0.1）
-    let creds: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(dir.join("data/credentials.json")).unwrap())
-            .unwrap();
-    assert_eq!(creds["applied"], serde_json::Value::Bool(false));
-
-    // ---- 切回 local：核心链重新拉起、host.toml 恢复、宿主再重启 ----
+    // ---- 切回 local：核心链重新拉起、宿主再重启 ----
     let report = switch_profile(&config, "local").expect("switch back to local");
-    assert!(report.host_rewritten);
     assert!(
         report.restarted.iter().any(|id| id == "host"),
         "{:?}",
         report.restarted
     );
-    assert!(fs::read_to_string(&host_toml)
-        .unwrap()
-        .contains("rsiot_base = \"http://127.0.0.1:21000\""));
     let back = status_by_id(&config);
     assert!(
         back["rsiot"].alive && !back["rsiot"].skipped,
@@ -308,8 +309,8 @@ fn start_in_remote_profile_never_touches_local_core_and_cli_reports_profile() {
     let (code, out, err) = ctl(&["profile"]);
     assert_eq!(code, 0, "{err}");
     assert!(
-        out.contains("remote") && out.contains("rsiot"),
-        "profile 输出须含活动 profile 与跳过项：{out}"
+        out.contains("remote") && out.contains("rsiot") && out.contains("10.0.0.1"),
+        "profile 输出须含活动 profile、跳过项与生效上游：{out}"
     );
     let (code, out, err) = ctl(&["doctor"]);
     assert_eq!(code, 0, "{err}");

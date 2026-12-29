@@ -147,3 +147,52 @@ start = "启动"
     assert!(c.shell.dir.is_none());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn legacy_app_fields_fail_with_migration_hint() {
+    let dir = temp_dir("legacy-app");
+    let cases = [
+        ("first_run", "[app]\nfirst_run = true\n", "[[hooks]]"),
+        ("admin_password", "[app]\nadmin_password = \"admin\"\n", "[vars]"),
+        ("seed_required", "[app]\nseed_required = true\n", "required"),
+    ];
+    for (name, body, needle) in cases {
+        let err = load_config(&write(&dir, body)).expect_err("legacy field must be rejected");
+        assert!(err.contains(needle), "{name}: {err}");
+    }
+    // first_run = false 可接受（等价缺省）
+    assert!(load_config(&write(&dir, "[app]\nfirst_run = false\n")).is_ok());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn legacy_rsiot_section_moves_into_vars_rsiot() {
+    let dir = temp_dir("legacy-rsiot");
+    let cfg = write(
+        &dir,
+        r#"
+[rsiot]
+devmodel_catalog_token = "TOKEN"
+lua_package_catalog_url = "https://example.test/catalog"
+"#,
+    );
+    let c = load_config(&cfg).unwrap();
+    assert_eq!(c.vars["rsiot"]["devmodel_catalog_token"].as_str(), Some("TOKEN"));
+    assert_eq!(
+        c.vars["rsiot"]["lua_package_catalog_url"].as_str(),
+        Some("https://example.test/catalog")
+    );
+    // 显式 [vars.rsiot] 优先，不被旧段覆盖
+    let cfg = write(
+        &dir,
+        r#"
+[rsiot]
+devmodel_catalog_token = "OLD"
+[vars.rsiot]
+devmodel_catalog_token = "NEW"
+"#,
+    );
+    let c = load_config(&cfg).unwrap();
+    assert_eq!(c.vars["rsiot"]["devmodel_catalog_token"].as_str(), Some("NEW"));
+    let _ = fs::remove_dir_all(&dir);
+}

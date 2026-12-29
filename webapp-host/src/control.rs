@@ -21,10 +21,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use rsiot_desktop_core::first_run;
 use rsiot_desktop_core::{
-    active_profile, effective_rsiot_base, is_resident, load_config, request_exit, start_services,
-    stop_services, switch_profile, system_status, ui_snapshot, LauncherConfig, Progress,
+    credentials, is_resident, load_config, request_exit, start_services, stop_services,
+    switch_profile, system_status, ui_snapshot, LauncherConfig, Progress,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -101,23 +100,11 @@ fn snapshot(cfg: &Path) -> Result<serde_json::Value, String> {
     Ok(value)
 }
 
-/// 首启凭据（随机口令形态、回环核心才有；固定口令形态 [app] admin_password → null）。
+/// 首启凭据：`<data_dir>/credentials.json` 存在即返回（由适配钩子写入），否则 null。
 fn initial_credentials(cfg: &Path) -> Result<serde_json::Value, String> {
     let config = load_config(cfg)?;
-    if !config.app.first_run || config.app.admin_password.is_some() {
-        return Ok(serde_json::Value::Null);
-    }
-    let profile = active_profile(cfg, &config)?;
-    if !first_run::is_loopback_base(&effective_rsiot_base(&config, profile.as_deref())) {
-        return Ok(serde_json::Value::Null);
-    }
-    let creds_path = first_run::data_dir(cfg, &config)?.join("credentials.json");
-    match first_run::read_credentials(&creds_path)? {
-        Some((username, password)) => Ok(json!({
-            "username": username,
-            "password": password,
-            "path": creds_path.display().to_string(),
-        })),
+    match credentials::read(cfg, &config)? {
+        Some(cred) => serde_json::to_value(cred).map_err(|error| error.to_string()),
         None => Ok(serde_json::Value::Null),
     }
 }
@@ -237,15 +224,7 @@ async fn dismiss_credentials_handler(State(ctl): State<Ctl>) -> Response {
     let path = ctl.config_path.clone();
     match tokio::task::spawn_blocking(move || -> Result<(), String> {
         let config = load_config(&path)?;
-        if !config.app.first_run {
-            return Ok(());
-        }
-        let creds_path = first_run::data_dir(&path, &config)?.join("credentials.json");
-        match std::fs::remove_file(&creds_path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(format!("删除 {} 失败：{e}", creds_path.display())),
-        }
+        credentials::dismiss(&path, &config)
     })
     .await
     {
