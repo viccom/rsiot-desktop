@@ -129,6 +129,17 @@ fn config_path() -> Result<PathBuf, String> {
     resolve_config_path(None, false)
 }
 
+/// 宿主基址（host.toml 的 [host].listen）——同源判断基准，也是引导页就绪后
+/// 顶层窗口要导航到的宿主外壳页 origin（`http://<listen>/__shell`）。
+fn desktop_host_base() -> String {
+    resolve_config_path(None, false)
+        .ok()
+        .and_then(|path| load_config(&path).ok())
+        .and_then(|config| config.host.listen.clone())
+        .map(|listen| format!("http://{listen}"))
+        .unwrap_or_else(|| "http://127.0.0.1:21010".to_string())
+}
+
 fn service_ready(entry: &WebEntryView) -> Result<(), String> {
     let Some(service) = &entry.service else {
         return Ok(());
@@ -225,6 +236,20 @@ async fn stop(app: tauri::AppHandle, ids: Option<Vec<String>>) -> Result<(), Str
         });
     });
     Ok(())
+}
+
+/// 引导页在宿主就绪后调用：把**顶层窗口**导航到宿主同源外壳页 `/__shell`。
+/// 冷启动时窗口先加载内嵌引导页（tauri.localhost，不依赖宿主），因此不会出现
+/// 「127.0.0.1 拒绝连接」；到这一步宿主 21010 已在监听，导航后页面与 iframe 同源。
+#[tauri::command]
+async fn enter_shell(app: tauri::AppHandle) -> Result<(), String> {
+    let url: tauri::Url = format!("{}/__shell?booted=1", desktop_host_base())
+        .parse()
+        .map_err(|e| format!("外壳页地址非法：{e}"))?;
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "main 窗口不存在".to_string())?;
+    window.navigate(url).map_err(|error| error.to_string())
 }
 
 /// Iron rule 1: building a window must happen inside an `async` command, and
@@ -396,7 +421,8 @@ pub fn run() {
             open_web_entry,
             initial_credentials,
             dismiss_credentials,
-            set_profile
+            set_profile,
+            enter_shell
         ])
         .setup(|app| {
             // main = 单窗口外壳页（顶栏 + 单 iframe）。这里建而非 tauri.conf：
@@ -405,19 +431,12 @@ pub fn run() {
             // 参考 simulator-v2 91462a4（keep same-origin links in one web window）。
             let handle = app.handle().clone();
             // 宿主基址（host.toml 的 [host].listen）——同源判断基准（只重定向本机宿主内的链接）。
-            let host_base = resolve_config_path(None, false)
-                .ok()
-                .and_then(|path| load_config(&path).ok())
-                .and_then(|config| config.host.listen.clone())
-                .map(|listen| format!("http://{listen}"))
-                .unwrap_or_else(|| "http://127.0.0.1:21010".to_string());
-            // 顶层直接加载**宿主同源外壳页** http://<host.listen>/__shell：
-            // 壳（外壳页）与 HMI/管理台内容同源 → SameSite=Lax 会话 cookie 正常发送，SSE 不再 401
-            //（根治「Tauri tauri.localhost + iframe 127.0.0.1」的跨站问题）。
-            let shell_url: tauri::Url = format!("{host_base}/__shell")
-                .parse()
-                .map_err(|e| format!("外壳页地址非法：{e}"))?;
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(shell_url))
+            let host_base = desktop_host_base();
+            // 冷启动不能直接 `WebviewUrl::External("http://<host>/__shell")`：宿主（21010）
+            // 正是要由壳来启动的服务，页面先加载会「127.0.0.1 拒绝连接」并形成死锁。
+            // 先加载**内嵌引导页**（tauri.localhost，不依赖宿主网络）拉起服务；宿主健康后由
+            // `enter_shell` 把顶层窗口导航到宿主同源外壳页 `/__shell`（此后 cookie/SSE 同源）。
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("bootstrap.html".into()))
                 .title("rs-iot 桌面")
                 .inner_size(900.0, 900.0)
                 .min_inner_size(640.0, 560.0)

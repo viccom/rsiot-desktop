@@ -39,6 +39,9 @@ check_marker() {
 }
 
 check_fresh "rsiot-desktop$EXT" "$ROOT/src-tauri" "壳"
+# 壳内嵌 frontendDist（../webapp-host/assets/shell，含引导页/外壳页）：资产改动也要重编壳，
+# 否则 exe 内嵌的是旧 shell（8fc5b31 起该目录是 tauri.conf frontendDist）。
+check_fresh "rsiot-desktop$EXT" "$ROOT/webapp-host/assets/shell" "壳内嵌外壳资产"
 check_fresh "rsiotctl$EXT" "$ROOT/core" "rsiotctl"
 # 新鲜度只比 **Rust 源码**：webapp-host 的 assets/shell/* 是运行时从磁盘 shell/ 目录读的
 # 纯资产（无 include_str/include_bytes，不入 exe），拿它比 exe mtime 会误判"复用过期产物"。

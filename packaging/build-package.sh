@@ -112,7 +112,7 @@ rsync -a --delete "$ROOT/web/" "$PKG/web/"
 cp "$ROOT/packaging/console.toml" "$PKG/console.toml"
 # 宿主同源外壳页（顶层直载；与 HMI/管理台同源 → 无跨站 cookie 问题）
 mkdir -p "$PKG/shell"
-cp "$ROOT/webapp-host/assets/shell/"{index.html,app.js,app.css} "$PKG/shell/"
+cp "$ROOT/webapp-host/assets/shell/"{index.html,app.js,app.css,bootstrap.html,bootstrap.js,bootstrap.css} "$PKG/shell/"
 # DMP token：环境变量注入（不提交公开仓）；未设则删除占位行（DMP 回落「未配置」）。
 if [[ -n "${RSIOT_DMP_TOKEN:-}" ]]; then
   python3 - "$PKG/console.toml" "$RSIOT_DMP_TOKEN" <<'PY'

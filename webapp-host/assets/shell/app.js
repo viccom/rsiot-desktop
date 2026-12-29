@@ -161,7 +161,10 @@
     $('close-note').textContent = data.close_behavior === 'stop' ? '关闭本窗口会停止全部后台服务。' : '关闭本窗口不会停止服务（后台常驻）；停止请点「停止全部」。';
     renderEntries(); renderProfileSelect(); refreshStatus();
     if (data.credentials) showCredentials(data.credentials);
-    if (data.auto_start && !autoStarted) { autoStarted = true; begin('start'); }
+    // `?booted=1`：顶层窗口由内嵌引导页（bootstrap）在拉起核心链并等宿主健康后导航而来，
+    // 这里不要再触发一次 start（否则重复启动任务 / 409）。
+    var booted = /[?&]booted=1\b/.test(location.search);
+    if (data.auto_start && !autoStarted && !booted) { autoStarted = true; begin('start'); }
     setInterval(function () { if (!timer) refreshStatus(); }, 5000);
   }).catch(function (e) { showError(String(e)); $('sub').textContent = '无法读取配置'; });
 })();
