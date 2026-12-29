@@ -1,0 +1,124 @@
+# rs-iot 演示适配包 —— 通用桌面基座的第一个消费者。
+#
+# 本清单是「这个系统如何变成便携包」的唯一描述：哪些可执行、哪些载荷、从哪来、如何核对。
+# 组装器 packaging/build-package.sh 与交付门禁 packaging/verify-package-shape.sh 只认清单；
+# 只属于 rs-iot 的逻辑都在同目录的钩子里（build.sh 构建 rsiot-init，verify.sh 做本包专属门禁）。
+#
+# 输入二进制取自各仓现成的构建产物，可用环境变量改指别处：
+#   RSIOT_BIN       rs-iot 核心。Windows 全功能档的构建命令（产物 42 MB，含 Chronix 历史与 15 个插件）：
+#                     cargo xwin build --release --target x86_64-pc-windows-msvc \
+#                       --target-dir target/xwin-full --features "history,proto-extra,ethercat,s7,eip"
+#                   用独立 target 目录，是为了不被其它 feature 档的同名产物覆盖（交付字节要可追溯）。
+#   SIMULATOR_BIN   协议仿真器（TCP 从站全量档，feature 面见 [simulator].features）；缺省则本包不带仿真器
+#   SIMULATOR_REPO  simulator-v2 仓位置（取 commit 与 examples/ 演示模型）
+#   SIMULATOR_FEATURES  覆盖 [simulator].features（如实声明，打包期静态核对 plant 所需 feature ⊆ 声明）
+
+id = "rsiot"
+title = "rs-iot 演示（九屏）"
+variant = "rsiot-demo"              # zip 名与 dist 目录名里的「档位」
+package_dir = "rsiot-desktop"       # 解压后的顶层目录
+root_exe = "rsiot-desktop"          # 包根唯一可执行文件（壳），不含扩展名
+console_toml = "packaging/console.toml"
+repos = ["rs-iot", "simulator-v2", "hmi-studio-v2"]
+
+[roots]
+sim = { path = "simulator-v2", env = "SIMULATOR_REPO" }
+
+# ---- 可执行（都进 bin/）----
+# fresh  = 新鲜度对照：可执行不得早于该目录最新改动（抓「复用过期产物」）
+# markers= 必须出现在可执行字节里的源码字面量（抓「拿错档位的二进制」）
+[[binaries]]
+name = "rs-iot"
+env = "RSIOT_BIN"
+linux = "rs-iot/target/release/rs-iot"
+windows = "rs-iot/target/xwin-full/x86_64-pc-windows-msvc/release/rs-iot.exe"
+fresh = "rs-iot/src"
+markers = ["iec104Client"]          # 全采集档才编入的 iec104 插件
+
+[[binaries]]
+name = "simulator"
+env = "SIMULATOR_BIN"
+optional = true                     # 缺输入时不打包（对应载荷与门禁一并跳过；交付门禁仍要求九屏 plant）
+linux = "simulator-v2/target/release/simulator"
+windows = "simulator-v2/target/x86_64-pc-windows-msvc/release/simulator.exe"
+fresh = "simulator-v2/crates"
+
+[[binaries]]
+name = "rsiot-init"                 # 无输入路径 → 由 build.sh 构建（Go 单二进制）
+fresh = "repo:adapters/rsiot/rsiot-init"
+markers = ["rs-iot.toml"]
+
+# ---- 载荷（src → 包内 dst；目录以 / 结尾）----
+[[payload]]
+src = "repo:web/"                   # 三套外置前端（admin / hmi / sim；packaging/sync-web.sh 同步）
+dst = "web/"
+
+[[payload]]
+src = "repo:seed/"                  # 九屏演示工程种子（rsiot-init seed 回放灌库）
+dst = "seed/"
+
+# 仿真器演示模型归 simulator/（plant 与 scripts 同住；不放 data/，删 data/ 即重置的约定不被牵连）
+[[payload]]
+src = "sim:examples/plant-demo-ninescreen.yaml"
+dst = "simulator/plant.demo.yaml"
+requires = "simulator"
+
+[[payload]]
+src = "sim:examples/scripts/plant_demo.lua"
+dst = "simulator/scripts/plant_demo.lua"
+requires = "simulator"
+
+[[payload]]
+src = "sim:examples/scripts/pv_model.lua"
+dst = "simulator/scripts/pv_model.lua"
+requires = "simulator"
+
+[[payload]]
+src = "sim:examples/scripts/genset_model.lua"
+dst = "simulator/scripts/genset_model.lua"
+requires = "simulator"
+
+[[payload]]
+src = "sim:examples/scripts/meters_model.lua"
+dst = "simulator/scripts/meters_model.lua"
+requires = "simulator"
+
+[[payload]]
+src = "sim:examples/scripts/vsd_model.lua"
+dst = "simulator/scripts/vsd_model.lua"
+requires = "simulator"
+
+[[payload]]
+src = "sim:examples/scripts/packaging_model.lua"
+dst = "simulator/scripts/packaging_model.lua"
+requires = "simulator"
+
+[[payload]]
+src = "sim:examples/scripts/wtp.lua"
+dst = "simulator/scripts/wtp.lua"
+requires = "simulator"
+
+[[payload]]
+src = "repo:README.md"
+dst = "README.md"
+
+[[payload]]
+src = "repo:NOTICE.md"
+dst = "NOTICE.md"
+
+[[payload]]
+src = "repo:packaging/README-WINDOWS.txt"   # Windows 一键运行说明（口令、托盘、排障）
+dst = "README-WINDOWS.txt"
+platforms = ["windows"]
+
+# ---- 机密注入：占位符所在键由环境变量在打包时替换；未设则删除该行（不把 token 提交进公开仓）----
+[[secrets]]
+placeholder = "__RSIOT_DMP_TOKEN__"
+env = "RSIOT_DMP_TOKEN"
+
+# ---- 包内随带仿真器时的打包期静态门禁 ----
+[simulator]
+bin = "simulator"
+plant = "simulator/plant.demo.yaml"
+# 九屏 plant 只需 opcua/modbus/iec104；本包按 TCP 从站全量档编译（不含串口系 rtu/101/ppi/dlt645）
+features = "opcua,modbus,iec104,pmu,s7,eip,melsec,fins,dlms,rest,lua"
