@@ -26,9 +26,11 @@
   // 真正导航到某入口（用户点 tab / auto_open）。只在此处改 iframe.src。
   function loadEntry(entry) {
     if (!entry) return;
+    var f = $('frame');
     currentEntryId = entry.id;
     $('placeholder').hidden = true;
-    $('frame').src = entry.url;
+    // 同 URL 不重设（点当前 tab 不重载应用）；只有真正换入口才改 iframe.src。
+    if (f.getAttribute('src') !== entry.url) f.src = entry.url;
     setActiveTab(entry.id);
   }
   // 状态轮询每 5s 调一次：只重建 tab 与高亮，**绝不**改 iframe.src。
