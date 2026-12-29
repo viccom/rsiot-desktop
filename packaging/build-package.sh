@@ -116,6 +116,14 @@ if [[ -n "$SIMULATOR_BIN" ]]; then
 fi
 cp "$ROOT/README.md" "$PKG/README.md"
 cp "$ROOT/NOTICE.md" "$PKG/NOTICE.md"
+if [[ "$PLATFORM" == windows ]]; then
+  # Windows 一键运行的说明（WebView2 Runtime、双击行为、口令轮换、排障）
+  if [[ -f "$ROOT/packaging/README-WINDOWS.txt" ]]; then
+    cp "$ROOT/packaging/README-WINDOWS.txt" "$PKG/README-WINDOWS.txt"
+  else
+    echo "提示：缺 packaging/README-WINDOWS.txt，包内不带 Windows 运行说明" >&2
+  fi
+fi
 : > "$PKG/portable.marker"   # 便携模式：数据落包根 ./data
 
 git_of() { git -C "$1" rev-parse --short HEAD 2>/dev/null || echo unknown; }
@@ -138,7 +146,6 @@ echo "[package] 便携包：$PKG（$(du -sh "$PKG" | cut -f1)）"
 if [[ "$ZIP" == 1 ]]; then
   mkdir -p "$OUT"
   ZIP_FILE="$OUT/rsiot-desktop-$PLATFORM-$(date +%Y%m%d).zip"
-  rm -f "$ZIP_FILE"
   (cd "$OUT" && zip -qr "$ZIP_FILE" rsiot-desktop)
   echo "[package] zip：$ZIP_FILE（$(du -h "$ZIP_FILE" | cut -f1)）"
 fi
