@@ -22,7 +22,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
+use axum::extract::State;
 use axum::http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode};
+use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::Router;
@@ -69,6 +71,8 @@ pub struct HostState {
     pub mounts: BTreeMap<String, String>,
     pub rsiot_base: String,
     pub simulator_base: String,
+    /// 实际监听地址（`[host].listen` / `RSIOT_HOST_LISTEN`）：本机安全闸据此核对 `Host`/`Origin`。
+    pub listen: String,
     pub client: reqwest::Client,
 }
 
@@ -79,6 +83,7 @@ impl HostState {
             .build()?;
         Ok(Arc::new(Self {
             base_dir,
+            listen: config.listen(),
             mounts: config.mounts.clone(),
             rsiot_base: config
                 .rsiot_base
@@ -195,6 +200,104 @@ pub fn build_router(
             let st = st.clone();
             async move { route(st, req).await }
         }))
+        // 本机安全闸（2026-12-29 审查）：Host 白名单防 DNS rebinding；/__ctl 变更请求要求同源 Origin
+        // + JSON 内容类型，防任意网页跨站伪造停服务/退出（已用 curl 复现）。详见 [`local_only_guard`]。
+        .layer(from_fn_with_state(state.clone(), local_only_guard))
+}
+
+/// 本机宿主的安全闸（两道，2026-12-29 审查发现并复现）：
+///
+/// 1. **`Host` 白名单——防 DNS rebinding。** 恶意网页把 `evil.com` 解析到 127.0.0.1 后向本宿主发请求，
+///    请求的 `Host` 仍是 `evil.com:21010`；不在白名单即 403，读不到 `/__ctl/snapshot`（随机口令）等本机接口。
+///    缺省监听 `127.0.0.1:21010` 时放行 {listen, 127.0.0.1:port, localhost:port, [::1]:port}；监听通配地址
+///    （`0.0.0.0` / `::`，局域网访问）无法枚举主机名，只核对端口。缺失 `Host`（HTTP/1.0 客户端 / 测试）
+///    视为非浏览器客户端放行——浏览器发不出没有 Host 的请求。
+/// 2. **`/__ctl/*` 变更请求（非 GET/HEAD）要求 `Content-Type: application/json` 且 `Origin`（若有）同源——防 CSRF。**
+///    浏览器对 `fetch(mode:'no-cors')` / 表单提交这类「简单请求」不发预检；简单请求的内容类型只能是
+///    text/plain、multipart、urlencoded——要求 JSON 本身就挡住了它们；`Origin` 同源核对是第二道。
+///    外壳页同源 `fetch` 两项都带；`rsiotctl`/curl 不发 `Origin` 也可，但必须带 JSON 内容类型。
+async fn local_only_guard(
+    State(st): State<Arc<HostState>>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    if let Some(host) = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+    {
+        if !host_allowed(host, &st.listen) {
+            return (StatusCode::FORBIDDEN, "host not allowed").into_response();
+        }
+    }
+    let path = req.uri().path();
+    if path.starts_with("/__ctl") && req.method() != Method::GET && req.method() != Method::HEAD {
+        // 先判 Origin（跨站 → 403，语义准确、便于排障），再判内容类型（简单请求 → 415）。
+        if let Some(origin) = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|value| value.to_str().ok())
+        {
+            if !origin_allowed(origin, &st.listen) {
+                return (StatusCode::FORBIDDEN, "cross-origin request rejected").into_response();
+            }
+        }
+        let is_json = req
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| {
+                value
+                    .split(';')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .eq_ignore_ascii_case("application/json")
+            });
+        if !is_json {
+            return (
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "application/json required",
+            )
+                .into_response();
+        }
+    }
+    next.run(req).await
+}
+
+fn is_wildcard_host(host: &str) -> bool {
+    matches!(host, "0.0.0.0" | "::" | "[::]")
+}
+
+/// `Host` 头是否属于本宿主自己：等于监听地址，或（非通配监听时）是同一端口的回环写法。
+fn host_allowed(host: &str, listen: &str) -> bool {
+    let host = host.trim();
+    if host.eq_ignore_ascii_case(listen.trim()) {
+        return true;
+    }
+    let Some((listen_host, port)) = listen.trim().rsplit_once(':') else {
+        return false;
+    };
+    if is_wildcard_host(listen_host) {
+        return host
+            .rsplit_once(':')
+            .is_some_and(|(_, candidate)| candidate == port);
+    }
+    [
+        format!("127.0.0.1:{port}"),
+        format!("localhost:{port}"),
+        format!("[::1]:{port}"),
+    ]
+    .iter()
+    .any(|candidate| host.eq_ignore_ascii_case(candidate))
+}
+
+/// `Origin`（`http://host[:port]`）是否同源：剥掉 `http://` 后按 Host 规则核对；非 http 一律拒绝。
+fn origin_allowed(origin: &str, listen: &str) -> bool {
+    origin
+        .trim()
+        .strip_prefix("http://")
+        .is_some_and(|authority| host_allowed(authority, listen))
 }
 
 /// `/__shell` 及其资产：`webapp-host/shell/{index.html,app.js,app.css}`（相对 `[host.mounts].shell`
@@ -214,6 +317,12 @@ async fn shell_page(st: Arc<HostState>, req: Request<Body>) -> Response {
         rel.strip_prefix("/__shell").unwrap_or(rel)
     };
     let rel = rel.trim_start_matches('/');
+    let rel = if rel.is_empty() { "index.html" } else { rel };
+    // 与 serve_dir 同一道闸：`..`/绝对路径/反斜杠/NUL 一律 400。2026-12-29 审查复现：
+    // `GET /__shell/../console.toml` 曾 200 返回包根配置（含 DMP token 与 admin 口令）。
+    if !is_safe_rel(rel) {
+        return (StatusCode::BAD_REQUEST, "invalid path").into_response();
+    }
     let path = dir.join(rel);
     match tokio::fs::read(&path).await {
         Ok(bytes) => {
@@ -582,6 +691,53 @@ mod tests {
         assert!(!is_safe_rel("/etc/passwd"));
         assert!(!is_safe_rel("a\\b"));
         assert!(!is_safe_rel(""));
+    }
+
+    #[test]
+    fn host_allowlist_blocks_rebinding_and_allows_loopback_spellings() {
+        let listen = "127.0.0.1:21010";
+        for ok in [
+            "127.0.0.1:21010",
+            "localhost:21010",
+            "[::1]:21010",
+            "127.0.0.1:21010".to_string().as_str(),
+        ] {
+            assert!(host_allowed(ok, listen), "{ok} 应放行");
+        }
+        for bad in [
+            "evil.example:21010",
+            "127.0.0.1",
+            "127.0.0.1:8080",
+            "localhost",
+            "10.0.0.5:21010",
+        ] {
+            assert!(
+                !host_allowed(bad, listen),
+                "{bad} 应拒绝（DNS rebinding / 端口漂移）"
+            );
+        }
+        // 通配监听：无法枚举主机名，只核对端口
+        assert!(host_allowed("192.168.1.9:21010", "0.0.0.0:21010"));
+        assert!(!host_allowed("evil.example:8080", "0.0.0.0:21010"));
+    }
+
+    #[test]
+    fn origin_allowlist_requires_http_same_host() {
+        let listen = "127.0.0.1:21010";
+        assert!(origin_allowed("http://127.0.0.1:21010", listen));
+        assert!(origin_allowed("http://localhost:21010", listen));
+        assert!(
+            !origin_allowed("http://evil.example:21010", listen),
+            "跨域 Origin 必须拒绝"
+        );
+        assert!(
+            !origin_allowed("https://127.0.0.1:21010", listen),
+            "本宿主只有 http"
+        );
+        assert!(
+            !origin_allowed("null", listen),
+            "file:// / 沙箱页的 Origin: null 必须拒绝"
+        );
     }
 
     #[test]

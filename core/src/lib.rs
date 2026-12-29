@@ -1064,18 +1064,17 @@ impl OrchestratorLock {
                                 "另一个编排器正在运行（PID {pid}），请等它结束或用 --config 指定另一份配置"
                             ));
                         }
-                        _ => {
-                            // Stale lock left by a crashed owner. Rename before
-                            // deleting so two waiters cannot both claim it.
-                            let stale = dir.join(format!(
-                                "orchestrator.lock.stale.{}-{}",
-                                now_secs(),
-                                std::process::id()
-                            ));
-                            if fs::rename(&path, &stale).is_ok() {
-                                let _ = fs::remove_file(&stale);
+                        _ => match reclaim_stale_lock(&dir, &path, me) {
+                            // 已回收（或别的进程先一步回收了）：重试 create_new
+                            Ok(true) | Err(_) => {}
+                            // 改名后复核发现是**活锁**（别的进程刚建好的）：已原样还回去，按「忙」处理
+                            Ok(false) => {
+                                return Err(
+                                    "另一个编排器正在运行，请等它结束或用 --config 指定另一份配置"
+                                        .to_string(),
+                                );
                             }
-                        }
+                        },
                     }
                 }
                 Err(error) => {
@@ -1085,6 +1084,30 @@ impl OrchestratorLock {
         }
         Err(format!("获取编排锁 {} 失败：重试次数用尽", path.display()))
     }
+}
+
+/// 回收陈旧锁：把 `path` 改名到 `stale`，**再复核被改名的文件**。
+///
+/// 2026-12-29 审查发现的竞态：在「读到死 PID」与「rename」之间，另一个进程可能已经回收了旧锁
+/// 并建好了**自己的活锁**；这时被我们改名的正是那把活锁——旧实现直接删掉，双方都以为自己持锁，
+/// 后果就是两份服务树 + `stop` 只认最后一次写入的 PID。所以改名后必须重读：若记录的是一个活着的、
+/// 不是自己的 PID，就把文件**原样改名回去**并报告「不是陈旧锁」。
+///
+/// 返回 `Ok(true)` = 确系陈旧锁、已清掉，可重试 `create_new`；`Ok(false)` = 实为活锁、已还原，
+/// 调用方按「忙」处理；`Err` = 改名失败（别人先一步回收了），直接重试 `create_new` 即可。
+fn reclaim_stale_lock(dir: &Path, path: &Path, me: u32) -> Result<bool, String> {
+    let stale = dir.join(format!("orchestrator.lock.stale.{}-{me}", now_secs()));
+    fs::rename(path, &stale).map_err(|error| format!("改名陈旧锁失败：{error}"))?;
+    let stolen_live = fs::read_to_string(&stale)
+        .ok()
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .is_some_and(|pid| pid != me && pid_alive(pid));
+    if stolen_live {
+        let _ = fs::rename(&stale, path);
+        return Ok(false);
+    }
+    let _ = fs::remove_file(&stale);
+    Ok(true)
 }
 
 impl Drop for OrchestratorLock {
@@ -3047,6 +3070,63 @@ service = "a"
             dir.join("webapp-host.exe"),
             "Windows：裸名 x 补 .exe"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn spawn_sleeper() -> std::process::Child {
+        #[cfg(windows)]
+        {
+            Command::new("cmd")
+                .args(["/C", "ping", "-n", "30", "127.0.0.1"])
+                .spawn()
+                .unwrap()
+        }
+        #[cfg(not(windows))]
+        {
+            Command::new("sleep").arg("30").spawn().unwrap()
+        }
+    }
+
+    fn spawn_and_exit() -> u32 {
+        #[cfg(windows)]
+        let mut child = Command::new("cmd")
+            .args(["/C", "exit", "0"])
+            .spawn()
+            .unwrap();
+        #[cfg(not(windows))]
+        let mut child = Command::new("true").spawn().unwrap();
+        let pid = child.id();
+        let _ = child.wait();
+        pid
+    }
+
+    /// 2026-12-29 审查：陈旧锁回收改名后若发现是别的进程刚建好的**活锁**，必须原样还回去，
+    /// 不能删（否则双方都持锁 → 两份服务树）。
+    #[test]
+    fn reclaim_restores_a_live_lock_it_may_have_stolen() {
+        let dir = temp_dir("lock-reclaim-live");
+        let path = dir.join("orchestrator.lock");
+        let mut sleeper = spawn_sleeper();
+        fs::write(&path, format!("{}\n", sleeper.id())).unwrap();
+        let reclaimed = reclaim_stale_lock(&dir, &path, std::process::id()).unwrap();
+        assert!(!reclaimed, "活锁不得被当成陈旧锁回收");
+        assert_eq!(
+            fs::read_to_string(&path).unwrap().trim(),
+            sleeper.id().to_string(),
+            "活锁须原样还在原位"
+        );
+        let _ = sleeper.kill();
+        let _ = sleeper.wait();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reclaim_removes_a_lock_whose_owner_is_dead() {
+        let dir = temp_dir("lock-reclaim-dead");
+        let path = dir.join("orchestrator.lock");
+        fs::write(&path, format!("{}\n", spawn_and_exit())).unwrap();
+        assert!(reclaim_stale_lock(&dir, &path, std::process::id()).unwrap());
+        assert!(!path.exists(), "死 PID 的锁应被清掉");
         let _ = fs::remove_dir_all(&dir);
     }
 

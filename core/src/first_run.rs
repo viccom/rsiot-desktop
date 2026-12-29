@@ -444,10 +444,18 @@ pub fn host_toml_base(path: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
-/// 核心基址是否指向本机回环（只有回环核心才做首启口令轮换）。
+/// 核心基址是否指向本机回环（只有回环核心才做首启口令轮换 / 演示播种）。
+///
+/// 严格判定：主机名只认精确的 `localhost`，其余必须是能解析成 `IpAddr` 的回环地址。
+/// 2026-12-29 审查：旧实现用 `host.starts_with("127.")` 前缀匹配，`http://127.evil.com:21000`
+/// 这类攻击者 DNS 名会被当成回环，`start` 就会把 admin 口令 POST 过去。
 pub fn is_loopback_base(base: &str) -> bool {
-    parse_http_base(base)
-        .is_ok_and(|(host, _)| host == "localhost" || host == "::1" || host.starts_with("127."))
+    parse_http_base(base).is_ok_and(|(host, _)| {
+        host.eq_ignore_ascii_case("localhost")
+            || host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    })
 }
 
 /// 覆盖写（临时文件 + 替换），用于按 profile 重写已存在的生成文件。
@@ -742,6 +750,33 @@ fn now_secs() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 回环判定必须严格（2026-12-29 审查：前缀匹配曾把 `127.evil.com` 当成回环）。
+    #[test]
+    fn loopback_base_is_strict_not_prefix_matched() {
+        for ok in [
+            "http://127.0.0.1:21000",
+            "http://127.0.0.1:21000/",
+            "http://localhost:21000",
+            "http://LOCALHOST:21000",
+            "http://[::1]:21000",
+            "http://127.1.2.3:21000",
+        ] {
+            assert!(is_loopback_base(ok), "{ok} 是回环");
+        }
+        for bad in [
+            "http://127.evil.com:21000",
+            "http://127.0.0.1.evil.com:21000",
+            "http://127.0.0.1@evil.com:21000",
+            "http://evil.com@127.0.0.1:21000",
+            "http://localhost.evil.com:21000",
+            "http://0.0.0.0:21000",
+            "http://10.0.0.5:21000",
+            "https://127.0.0.1:21000",
+        ] {
+            assert!(!is_loopback_base(bad), "{bad} 不是回环");
+        }
+    }
 
     #[test]
     fn generated_secret_is_strong_and_not_default() {

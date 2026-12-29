@@ -454,6 +454,9 @@ async fn ctl_exit_writes_the_marker_the_shell_consumes() {
             Request::builder()
                 .method("POST")
                 .uri("/__ctl/exit")
+                .header("host", "127.0.0.1:21010")
+                .header("origin", "http://127.0.0.1:21010")
+                .header("content-type", "application/json")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -469,6 +472,183 @@ async fn ctl_exit_writes_the_marker_the_shell_consumes() {
         marker.is_file(),
         "壳要消费的标记须落盘：{}",
         marker.display()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- 本机安全闸（2026-12-29 审查发现并复现的三条）----
+
+fn shell_fixture() -> PathBuf {
+    let dir = fixtures();
+    let shell = dir.join("shell");
+    std::fs::create_dir_all(&shell).unwrap();
+    std::fs::write(shell.join("index.html"), "<html>shell</html>").unwrap();
+    std::fs::write(shell.join("app.js"), "// app").unwrap();
+    // 包根的敏感文件：穿越若成功就能读到它（合法 console.toml：控制面也要能加载它）
+    std::fs::write(
+        dir.join("console.toml"),
+        "[app]\ntitle = \"t\"\n\n[rsiot]\ndevmodel_catalog_token = \"SECRET-TOKEN\"\n\n[[services]]\nid = \"a\"\nprogram = \"sh\"\n",
+    )
+    .unwrap();
+    dir
+}
+
+fn state_with_shell(dir: PathBuf) -> Arc<HostState> {
+    let cfg = HostConfig {
+        listen: Some("127.0.0.1:21010".into()),
+        rsiot_base: Some("http://127.0.0.1:21000".into()),
+        simulator_base: Some("http://127.0.0.1:21030".into()),
+        mounts: [
+            ("admin", "admin"),
+            ("hmi", "hmi"),
+            ("sim", "sim"),
+            ("shell", "shell"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect(),
+    };
+    HostState::new(&cfg, dir).unwrap()
+}
+
+/// 高危 1：`/__shell/{*rest}` 曾直接 `dir.join(rest)`，`GET /__shell/../console.toml` 200 返回包根配置。
+#[tokio::test]
+async fn shell_assets_reject_parent_traversal() {
+    let dir = shell_fixture();
+    let app = build_router(
+        state_with_shell(dir.clone()),
+        vec![],
+        dir.join("console.toml"),
+    );
+    for raw in [
+        "/__shell/../console.toml",
+        "/__shell/..%2Fconsole.toml",
+        "/__shell/%2e%2e/console.toml",
+        "/__shell/..\\console.toml",
+        "/__shell/etc/passwd",
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(Request::builder().uri(raw).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = resp.status();
+        let body = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let text = String::from_utf8_lossy(&body);
+        assert!(
+            !status.is_success() && !text.contains("SECRET-TOKEN"),
+            "{raw} 不得命中包根文件：{status} {text:?}"
+        );
+    }
+    // 正常资产仍可取；目录形式回落 index.html
+    let (status, _, body) = get(app.clone(), "/__shell/app.js").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("// app"));
+    let (status, _, body) = get(app, "/__shell").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("shell"),
+        "/__shell 应回 shell/index.html：{body}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 中危 2a：Host 白名单——DNS rebinding 时 Host 是攻击者域名，必须 403；回环写法放行。
+#[tokio::test]
+async fn foreign_host_header_is_rejected_like_dns_rebinding() {
+    let dir = shell_fixture();
+    let app = build_router(
+        state_with_shell(dir.clone()),
+        vec![],
+        dir.join("console.toml"),
+    );
+    for (host, expect_ok) in [
+        ("evil.example:21010", false),
+        ("evil.example", false),
+        ("127.0.0.1:21010", true),
+        ("localhost:21010", true),
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/__shell/app.js")
+                    .header("host", host)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status().is_success(),
+            expect_ok,
+            "Host={host}: 期望 {} 实际 {}",
+            if expect_ok { "放行" } else { "403" },
+            resp.status()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 中危 2b：`/__ctl` 变更请求——外域 Origin 403 且**不得产生副作用**（退出标记不落盘）；
+/// 非 JSON 内容类型 415；同源 + JSON 放行。
+#[tokio::test]
+async fn ctl_mutations_reject_cross_origin_and_non_json() {
+    use rsiot_desktop_core::exit_request_path;
+    let dir = shell_fixture();
+    let config = dir.join("console.toml");
+    let app = build_router(state_with_shell(dir.clone()), vec![], config.clone());
+    let marker = exit_request_path(&config).unwrap();
+    let post = |app: Router, origin: Option<&str>, content_type: Option<&str>| {
+        let mut builder = Request::builder()
+            .method("POST")
+            .uri("/__ctl/exit")
+            .header("host", "127.0.0.1:21010");
+        if let Some(origin) = origin {
+            builder = builder.header("origin", origin);
+        }
+        if let Some(content_type) = content_type {
+            builder = builder.header("content-type", content_type);
+        }
+        async move {
+            app.oneshot(builder.body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+        }
+    };
+    // 跨站「简单请求」形态（curl 复现过的那条）：text/plain + 外域 Origin → 403，标记不落盘
+    let resp = post(app.clone(), Some("http://evil.example"), Some("text/plain")).await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN, "外域 Origin 必须 403");
+    assert!(!marker.exists(), "被拒请求不得产生副作用");
+    // 表单形态：无 Origin（老浏览器/服务端渲染表单）+ urlencoded → 415
+    let resp = post(app.clone(), None, Some("application/x-www-form-urlencoded")).await;
+    assert_eq!(
+        resp.status(),
+        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        "非 JSON 内容类型必须 415"
+    );
+    assert!(!marker.exists());
+    // `Origin: null`（file:// / 沙箱 iframe）→ 403
+    let resp = post(app.clone(), Some("null"), Some("application/json")).await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    // 同源 + JSON → 放行并落标记
+    let resp = post(
+        app.clone(),
+        Some("http://127.0.0.1:21010"),
+        Some("application/json"),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK, "外壳页同源请求必须放行");
+    assert!(marker.exists(), "放行后退出标记落盘");
+    let _ = std::fs::remove_file(&marker);
+    // 非浏览器客户端（curl/rsiotctl）：无 Origin、带 JSON → 放行
+    let resp = post(app, None, Some("application/json")).await;
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "无 Origin 的本机客户端带 JSON 应放行"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

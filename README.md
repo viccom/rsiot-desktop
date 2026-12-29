@@ -29,6 +29,8 @@ rs-iot 生态的**通用桌面薄客户端**：Tauri 2 壳 + `rsiotctl` CLI + �
   面板「完全退出」/ 托盘「完全退出」/ `rsiotctl stop` 才全停。面板按钮走 `POST /__ctl/exit` → 宿主落
   `<state_dir>/exit.requested` → 壳 500ms 轮询消费 → 与关窗全停同一条 `stop_services(None)` + exit 路径
   （远程页不能 invoke 自定义命令，不走 Tauri IPC）。内核 `is_resident()` + `status.resident` 是同一判定源。
+- 宿主安全闸（2026-12-29 审查后）：`Host` 白名单防 DNS rebinding；`/__ctl` 变更请求要求同源 `Origin` + JSON 内容类型
+  防 CSRF；`/__shell/*` 与静态挂载同过 `is_safe_rel`；`is_loopback_base` 严格按 `IpAddr::is_loopback` 判定。
 - `packaging/build-package.sh`：组装便携包（可选壳 + `bin/{rsiotctl,webapp-host,rs-iot,simulator}` +
   打包期门禁：`SIMULATOR_FEATURES`（缺省 `default`）静态核对 `plant.demo.yaml` 的 `drivers.*.protocol` 所需 feature ⊆ 声明面——
   本机跑不了 .exe，运行期「driver … is not compiled in」只能靠这条提前拦（2026-12-29 Windows 实测踩到）；

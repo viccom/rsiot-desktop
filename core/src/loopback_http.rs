@@ -57,23 +57,29 @@ pub fn request_json(
     stream
         .read_to_end(&mut raw)
         .map_err(|error| format!("读取响应失败：{error}"))?;
-    let text = String::from_utf8_lossy(&raw).to_string();
-    let (head, body) = text.split_once("\r\n\r\n").ok_or("响应缺少头部结束标记")?;
+    // 头/体切分与 chunk 解包都在**字节**上做，最后才 lossy 解码：在 `&str` 上按 chunk 长度
+    // 切片，边界落在多字节 UTF-8 中间会直接 panic（画面 JSON 含中文；2026-12-29 审查）。
+    let split = raw
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .ok_or("响应缺少头部结束标记")?;
+    let head = String::from_utf8_lossy(&raw[..split]).to_string();
+    let mut body: &[u8] = &raw[split + 4..];
     let status = head
         .lines()
         .next()
         .and_then(|line| line.split_whitespace().nth(1))
         .and_then(|code| code.parse::<u16>().ok())
         .ok_or("响应状态行无法解析")?;
-    let body = if head
+    let decoded;
+    if head
         .to_ascii_lowercase()
         .contains("transfer-encoding: chunked")
     {
-        dechunk(body)
-    } else {
-        body.to_string()
-    };
-    Ok((status, body))
+        decoded = decode_chunked(body);
+        body = &decoded;
+    }
+    Ok((status, String::from_utf8_lossy(body).to_string()))
 }
 
 /// `http://host[:port][/path]` → (host, port)；拒绝 https（桌面只对 loopback 核心说话）。
@@ -107,23 +113,29 @@ pub fn parse_http_base(base: &str) -> Result<(String, u16), String> {
     }
 }
 
-fn dechunk(body: &str) -> String {
-    let mut out = String::new();
-    let mut rest = body;
-    while let Some((size_line, tail)) = rest.split_once("\r\n") {
+/// 按 RFC 7230 解 chunked（在字节上切片；长度行按 lossy 文本解析，忽略扩展参数）。
+fn decode_chunked(mut rest: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Some(pos) = find_crlf(rest) {
+        let size_line = String::from_utf8_lossy(&rest[..pos]);
         let size = usize::from_str_radix(size_line.trim().split(';').next().unwrap_or("0"), 16)
             .unwrap_or(0);
         if size == 0 {
             break;
         }
+        let tail = &rest[pos + 2..];
         if tail.len() < size {
-            out.push_str(tail);
+            out.extend_from_slice(tail);
             break;
         }
-        out.push_str(&tail[..size]);
-        rest = tail[size..].strip_prefix("\r\n").unwrap_or(&tail[size..]);
+        out.extend_from_slice(&tail[..size]);
+        rest = tail[size..].strip_prefix(b"\r\n").unwrap_or(&tail[size..]);
     }
     out
+}
+
+fn find_crlf(haystack: &[u8]) -> Option<usize> {
+    haystack.windows(2).position(|window| window == b"\r\n")
 }
 
 #[cfg(test)]
@@ -156,8 +168,20 @@ mod tests {
 
     #[test]
     fn chunked_bodies_are_decoded() {
-        let body = "5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
-        assert_eq!(dechunk(body), "hello world");
+        let body = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
+        assert_eq!(decode_chunked(body), b"hello world");
+        // 带扩展参数的长度行
+        assert_eq!(decode_chunked(b"2;x=1\r\nhi\r\n0\r\n\r\n"), b"hi");
+    }
+
+    /// 2026-12-29 审查：chunk 边界切在多字节 UTF-8 中间不得 panic（旧实现对 `&str` 按字节切片会炸）。
+    #[test]
+    fn chunk_boundary_inside_a_multibyte_char_does_not_panic() {
+        // "你" = E4 BD A0，被切成 2 + 1 字节两块（规范 chunked：块边界落在字符中间）
+        let body = b"2\r\n\xe4\xbd\r\n1\r\n\xa0\r\n0\r\n\r\n";
+        let decoded = decode_chunked(body);
+        assert_eq!(decoded, "你".as_bytes(), "字节原样拼接、不 panic");
+        assert_eq!(String::from_utf8_lossy(&decoded), "你");
     }
 
     /// 真实 TCP 往返：GET 无体、PUT 带 JSON 体 + Bearer、chunked 响应解包。

@@ -366,3 +366,39 @@ connection refused。用户面对一个看起来正常、实际全死的界面�
   包内 `console.toml` `close_behavior = "tray"`；壳字节 = 构建产物。交付
   `dist/rsiot-desktop/20261229-c0cee5c-tray-exit/`，旧版 `…-b3bfd48-resident-console` 已按约定删除。
 - 本版真机待验清单见 11.4；上一版（b3bfd48）的「停止全部 / 关窗全停」已由用户真机验收通过并推送 GitHub。
+
+## 十二、后端深度审查：1 高危 + 4 中危，全部修复（2026-12-29 晚）
+
+通读后端 7,460 行（`core/` 6 文件、`webapp-host/` 3 文件、`src-tauri/lib.rs`），两条先用真实包复现再修。
+
+| # | 等级 | 问题 | 位置 | 复现 |
+|---|---|---|---|---|
+| 1 | 高 | `/__shell/{*rest}` 直接 `dir.join(rest)`，未过 `is_safe_rel` → 路径穿越读任意文件（console.toml 含 DMP token / admin 口令）；宿主不校验 `Host`，恶意网页可借 DNS rebinding 远程读 | `webapp-host/src/lib.rs` `shell_page` | oneshot：`GET /__shell/../console.toml → 200，leaked=true`；`/hmi/../` 因 `serve_dir` 有检查 → 404 |
+| 2 | 中 | `/__ctl/stop|start|exit|credentials/dismiss` 不看 `Origin`、不要求 JSON 内容类型 → 任意网页 CSRF 停后台 / 关桌面程序 | `webapp-host/src/control.rs` handlers | 真实包：`curl -X POST -H 'Origin: http://evil.example' -H 'Content-Type: text/plain' …/__ctl/stop → 200`，随后 rsiot/simulator stopped |
+| 3 | 中 | `is_loopback_base` 用 `host.starts_with("127.")` 前缀匹配 → `http://127.evil.com` 被当回环，`start` 把 admin 口令 POST 到攻击者 DNS | `core/src/first_run.rs` | 代码推理（单测锁定） |
+| 4 | 中 | `dechunk` 对 `&str` 按 chunk 长度字节切片 → 边界落在多字节 UTF-8 中间 panic（画面 JSON 含中文） | `core/src/loopback_http.rs` | 单测：`你`(E4 BD A0) 切成 2+1 字节两块，旧实现 `&tail[..2]` 必 panic |
+| 5 | 中 | 编排锁陈旧回收：读到死 PID 后 `rename(path→stale)` 再删；两进程同时回收时后者会把前者**刚建好的活锁**改名删掉 → 双持锁 → 两份服务树 | `core/src/lib.rs` `OrchestratorLock::acquire` | 单测：`reclaim_stale_lock` 对活 PID 锁改名后复核、原样还回 |
+
+### 12.1 修法
+
+- **宿主安全闸 `local_only_guard`**（一条 axum 中间件，整站生效）：① `Host` 白名单 = {listen, `127.0.0.1:port`,
+  `localhost:port`, `[::1]:port`}（通配监听只核对端口；缺 `Host` 视为非浏览器客户端放行——浏览器发不出无 Host 的请求）；
+  ② `/__ctl` 非 GET/HEAD：`Origin` 若存在必须同源（`http://` + Host 规则；`Origin: null` 拒绝），且 `Content-Type` 必须
+  `application/json`——简单请求（`text/plain`/表单）天然过不了，这是独立于 Origin 的第二道。`HostState` 新增 `listen`。
+- `shell_page` 复用 `is_safe_rel`（空路径 → `index.html`）。
+- `is_loopback_base`：主机名只认精确 `localhost`，其余须解析为 `IpAddr` 且 `is_loopback()`。
+- `request_json` 头/体切分与 chunk 解包全在字节上做（`decode_chunked(&[u8])`），最后 lossy 解码。
+- `reclaim_stale_lock(dir, path, me)`：改名后**重读**，若记录的是活着的非自身 PID → 改名回去并返回「不是陈旧锁」→
+  `acquire` 按「忙」处理。
+
+### 12.2 验证
+
+- Rust **131 passed / 0 failed**（+9：3 条宿主回归——穿越拒绝 / 外域 Host / CSRF 三态；2 条闸门单测；回环严格判定；
+  多字节 chunk 边界；2 条锁回收）；`fmt`（workspace + `src-tauri`）/ `clippy -D warnings` 干净；e2e bootstrap 18、shell_nav 27 不变。
+- 真实 Linux 包上复跑三条攻击：`GET /__shell/../console.toml → 400`（无泄漏）；外域 Origin + `text/plain` POST `/__ctl/stop → 403`
+  且服务仍 alive；`Host: evil.example` 取 `/__ctl/snapshot → 403`；合法同源 JSON `/__ctl/stop → 200` 照常。
+- 真栈 `seed_provision` 通过；Linux 包门禁 20 ok + 1 skip；停止专项 0 问题；5 轮复测 10/10。
+- 未修（低危，另见审查清单）：`switch_profile` 三次独立取锁、`secure-admin` 忽略 profile、固定口令错误信息含明文口令、
+  Linux `terminate` 不杀进程树、取模偏差、`read_credentials` 吞 IO 错、`write_replacing` 注释失实、内嵌退路页未转义。
+- 真机待验：WebView2 同源 `fetch` POST 带 `Origin: http://127.0.0.1:21010`（Chromium 行为，预期无需改 app.js）——
+  若真机「停止全部/完全退出」报 403，看响应体是 `cross-origin request rejected` 即可定位。
