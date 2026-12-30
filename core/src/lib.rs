@@ -324,6 +324,25 @@ pub struct ShellConfig {
     /// 顶栏/托盘文案覆盖（key 见设计 §6.3）。
     #[serde(default)]
     pub labels: BTreeMap<String, String>,
+    /// 冷启动引导页（splash）的品牌化：`[shell.splash]`。
+    #[serde(default)]
+    pub splash: SplashConfig,
+}
+
+/// 冷启动引导页（splash）定制（`[shell.splash]`）。
+///
+/// 引导页是 Tauri 编译期内嵌的静态页（`frontendDist`），界面结构共享；这里只暴露**品牌化**
+/// 所需的两个自由值：主色与背景。值原样透传到 `UiSnapshot.shell`，由 bootstrap.js 设成 CSS 变量
+///（`--accent`）与 body 背景。留空 = 内置深色主题。
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct SplashConfig {
+    /// 主色（CSS 颜色，如 `#16a394`）：进度条、就绪点、按钮。
+    #[serde(default)]
+    pub accent: Option<String>,
+    /// 背景（CSS background 简写，如 `radial-gradient(...)` 或 `#0f141a`）。
+    #[serde(default)]
+    pub background: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
@@ -412,6 +431,10 @@ pub struct ShellView {
     pub show_services: bool,
     pub show_exit: bool,
     pub labels: BTreeMap<String, String>,
+    /// `[shell.splash].accent`：引导页主色（None = 内置主题）。
+    pub splash_accent: Option<String>,
+    /// `[shell.splash].background`：引导页背景（None = 内置主题）。
+    pub splash_background: Option<String>,
 }
 
 /// 顶栏/托盘默认文案（通用；rs-iot 适配包可在 `[shell.labels]` 覆盖）。
@@ -458,6 +481,8 @@ pub fn shell_view(config: &LauncherConfig) -> ShellView {
         show_services: shell.show_services.unwrap_or(true),
         show_exit: shell.show_exit.unwrap_or(true),
         labels,
+        splash_accent: shell.splash.accent.clone(),
+        splash_background: shell.splash.background.clone(),
     }
 }
 

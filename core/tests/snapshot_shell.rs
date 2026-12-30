@@ -164,3 +164,33 @@ stop = "Halt"
     assert_eq!(snapshot.title, "Desktop Console");
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// `[shell.splash]`（2026-12-30）：引导页品牌化键原样进 ShellView；缺省为 None（内置主题）。
+#[test]
+fn splash_branding_is_passed_through() {
+    let dir = temp_dir("splash");
+    let config = LauncherConfig::default();
+    let view = shell_view(&config);
+    assert_eq!(view.splash_accent, None);
+    assert_eq!(view.splash_background, None);
+
+    let path = write(
+        &dir,
+        r##"
+[app]
+title = "X"
+
+[shell.splash]
+accent = "#16a394"
+background = "radial-gradient(120% 120% at 50% 0%, #131b25 0%, #0f141a 60%)"
+
+[host]
+listen = "127.0.0.1:21010"
+"##,
+    );
+    let config = load_config(&path).unwrap();
+    let view = shell_view(&config);
+    assert_eq!(view.splash_accent.as_deref(), Some("#16a394"));
+    assert!(view.splash_background.as_deref().unwrap().starts_with("radial-gradient"));
+    let _ = fs::remove_dir_all(&dir);
+}

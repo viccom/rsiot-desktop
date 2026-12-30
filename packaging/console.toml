@@ -43,6 +43,9 @@ show_profile = true
 show_services = true
 show_exit = true
 
+[shell.splash]
+accent = "#3b82f6"        # 冷启动引导页主色（进度条/就绪点/按钮）；背景用内置深色渐变
+
 [shell.labels]
 start = "启动核心链"
 stop = "停止全部"

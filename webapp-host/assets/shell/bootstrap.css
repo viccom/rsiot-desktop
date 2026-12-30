@@ -1,20 +1,71 @@
-:root { color-scheme: dark; }
+:root {
+  color-scheme: dark;
+  --bg: #0f141a;
+  --panel: #151c24;
+  --ink: #e6edf3;
+  --ink-dim: #9fb0c0;
+  --line: #1e2935;
+  --accent: #3b82f6;
+  --ok: #34d399;
+  --bad: #f87171;
+  --pending: #64748b;
+}
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
   display: grid; place-items: center;
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-  background: #0f141a; color: #e6edf3;
+  background: radial-gradient(120% 120% at 50% 0%, #131b25 0%, var(--bg) 60%);
+  color: var(--ink);
 }
-main { width: min(440px, 86vw); text-align: center; }
-h1 { font-size: 20px; font-weight: 600; margin: 0 0 10px; }
-#step { margin: 0 0 16px; color: #9fb0c0; min-height: 21px; }
-#bar { height: 4px; border-radius: 2px; background: #1e2935; overflow: hidden; margin-bottom: 16px; }
-#bar i { display: block; height: 100%; width: 35%; background: #3b82f6; animation: slide 1.2s ease-in-out infinite; }
+main { width: min(520px, 88vw); text-align: center; animation: rise .5s ease-out both; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+#brand { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 18px; }
+#logo { width: 64px; height: 64px; border-radius: 14px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: .02em; }
+
+#step { margin: 0 0 14px; color: var(--ink-dim); min-height: 21px; transition: color .2s; }
+
+/* 服务清单：逐项点亮（真进度） */
+#services {
+  list-style: none; margin: 0 auto 16px; padding: 10px 14px;
+  width: min(380px, 100%); text-align: left;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+#services li {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--pending); min-height: 20px;
+}
+#services li .dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: none;
+  background: var(--line);
+}
+#services li[data-state="starting"] { color: var(--ink-dim); }
+#services li[data-state="starting"] .dot { background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+#services li[data-state="ready"] { color: var(--ink); }
+#services li[data-state="ready"] .dot { background: var(--ok); }
+#services li[data-state="failed"] { color: var(--bad); }
+#services li[data-state="failed"] .dot { background: var(--bad); }
+#services li .tail { margin-left: auto; font-size: 12px; color: var(--pending); max-width: 55%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes pulse { 50% { opacity: .35; } }
+
+/* 进度条：真百分比（按就绪服务数），未拿到清单前退回滑动 */
+#bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-bottom: 12px; }
+#bar i { display: block; height: 100%; width: 35%; background: var(--accent); transition: width .3s ease; }
+#bar.indeterminate i { animation: slide 1.2s ease-in-out infinite; }
 @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
-#error { color: #f87171; white-space: pre-wrap; margin: 0 0 12px; }
+
+#error { color: var(--bad); white-space: pre-wrap; margin: 0 0 12px; }
 #retry {
-  background: #2563eb; color: #fff; border: 0; border-radius: 6px;
+  background: var(--accent); color: #fff; border: 0; border-radius: 6px;
   padding: 8px 18px; font-size: 14px; cursor: pointer;
 }
-#retry:hover { background: #1d4ed8; }
+#retry:hover { filter: brightness(1.1); }
+
+@media (prefers-reduced-motion: reduce) {
+  main, #bar.indeterminate i, #services li[data-state="starting"] .dot { animation: none; }
+  * { transition: none; }
+}
