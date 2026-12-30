@@ -90,4 +90,13 @@ packaging-line / wtp-overview / wtp-filtration / wtp-highlift）。全部「只�
       bin\simulator.exe check simulator\plant.demo.yaml
   换了 plant 又换回裁剪版 simulator 时，这一步会直接报出缺哪个 feature。
 
+Agent 接入（workbuddy / 豆包 / Claude Desktop 等）
+------------------------------------------------
+本包的 rs-iot 核心自带 MCP server（92 个工具，覆盖设备/实例/模型/标签/告警/历史/Lua/HMI 文档的增删改查）：
+- MCP 配置：命令 <包根>\bin\rs-iot.exe mcp，env RSIOT_BASE=http://127.0.0.1:21000 与
+  RSIOT_ACCESS_KEY=rsiot-demo-agent-key（首启自动就位；见 data\agent-access.json）。
+- 不支持 MCP 的 Agent 走 REST：登录 admin/admin 换 JWT，或恒带 X-Access-Key。
+- 详细配置、工具清单与 REST 对照：读包内 AGENT.md。
+- simulator 与 HMI 前端没有 MCP，Agent 经宿主同源 REST 操作（同 AGENT.md §2）。
+
 buildinfo.txt 记录了每个文件的 sha256 与来源 commit（交付字节 = 测过字节）。

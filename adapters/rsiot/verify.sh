@@ -37,6 +37,9 @@ PY
 {
   echo "simulator demo: simulator/plant.demo.yaml <- simulator-v2/examples/plant-demo-ninescreen.yaml (7 devices; rest 21030; slaves modbus 25020 / opcua 24840 / iec104 24104) + simulator/scripts/{plant_demo,pv_model,genset_model,meters_model,vsd_model,packaging_model,wtp}.lua"
   echo "demo seed: $SEED_SUMMARY <- packaging/gen-seed.sh"
+  echo "agent: MCP 已编入 rs-iot（feature mcp，默认开启；92 工具，stdio：bin\\rs-iot.exe mcp）；"
+  echo "  agent 钩子（post_start）设演示 accesskey（[vars.rsiot].agent_access_key）并写 data\\agent-access.json；"
+  echo "  客户端配置与 REST 对照见包内 AGENT.md。simulator/HMI 无 MCP：经宿主同源 REST（/api/sim、/api/rsiot）。"
   echo "rs-iot features: ${RSIOT_FEATURES:-<未声明；见调用方构建命令>}"
   echo "web/: admin=$(git_of "$WORKSPACE/rs-iot") hmi=$(git_of "$WORKSPACE/hmi-studio-v2") sim=$(git_of "${SIMULATOR_REPO:-$WORKSPACE/simulator-v2}") (sync $(date -r "$ROOT/web/sim/index.html" +%Y-%m-%d))"
 } >> "$STAGE/buildinfo.txt"

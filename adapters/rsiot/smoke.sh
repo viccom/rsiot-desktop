@@ -34,5 +34,14 @@ body_has '"devices"'                                         "仿真器模型"
 http GET /api/sim/values 200
 sse '/api/sim/values/stream?interval=200' 3 6        "实时值 SSE 逐帧透传"
 
+echo "[rs-iot] Agent 接入面（MCP / REST / accesskey）"
+check "agent 钩子写出 agent-access.json" test -f "$PKG/data/agent-access.json"
+check "rsiot-init agent 子命令存在" grep -q -a "agent-access.json" "$PKG/bin/rsiot-init"
+AK="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["access_key"])' "$PKG/data/agent-access.json" 2>/dev/null)"
+if [[ -n "$AK" ]]; then
+  http GET /api/rsiot/api/v1/sysinfo 200 "" -H "X-Access-Key: $AK"    # accesskey 已生效（免登录只读）
+  http GET /api/rsiot/api/v1/sysinfo 401                              # 无凭据仍被拒（鉴权面未被破坏）
+fi
+
 echo "[rs-iot] 未知 API 命名空间不回落 SPA"
 http GET /api/nope/thing 404

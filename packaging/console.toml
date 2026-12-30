@@ -125,6 +125,15 @@ args = ["secure-admin"]
 required = false                     # 非致命（与旧行为一致）；seed 会再判定
 
 [[hooks]]
+id = "rsiot-agent"
+name = "Agent 接入（MCP/REST）"
+stage = "post_start"
+program = "bin/rsiot-init"
+args = ["agent"]
+required = false                     # 非致命：登录失败/远端核心只告警，不阻断演示链
+timeout_ms = 60_000
+
+[[hooks]]
 id = "rsiot-seed"
 name = "演示工程"
 stage = "post_start"
@@ -213,6 +222,10 @@ lux_port = 21001
 # 删掉本行则回落到随机口令 + credentials.json 首启弹框流程。
 admin_password = "admin"
 seed_dir = "seed"
+# Agent 接入（MCP / REST）用的演示 accesskey：`agent` 钩子（post_start，seed 之前）把它设进核心并写
+# data/agent-access.json；MCP 客户端配 RSIOT_ACCESS_KEY=这个值 + RSIOT_BASE=http://127.0.0.1:21000。
+# 演示形态固定值；生产必须先改管理员口令并轮换本 key（改这里 + 重跑 bin\rsiot-init agent）。
+agent_access_key = "rsiot-demo-agent-key"
 # Hub 脚本市场 / DMP 设备模型平台（px 公开测试平台）
 lua_package_catalog_url = "https://luascr.px.metme.top/catalog"
 lua_package_verify_keys = ["748846d5147e52dba4ae520a28d8315c8b5227a7bb9bca2f0238d93d2b229890"]

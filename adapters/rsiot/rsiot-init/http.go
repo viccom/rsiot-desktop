@@ -54,6 +54,24 @@ func requestJSON(method, base, path string, body any, bearer string) (int, []byt
 	return resp.StatusCode, data, nil
 }
 
+// probeRequest 发一次带 `X-Access-Key` 头的 GET（accesskey 探活用；无请求体）。
+func probeRequest(method, base, path, accessKey string) (int, []byte, error) {
+	req, err := http.NewRequest(method, strings.TrimRight(base, "/")+path, nil)
+	if err != nil {
+		return 0, nil, err
+	}
+	if accessKey != "" {
+		req.Header.Set("X-Access-Key", accessKey)
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, data, err
+}
+
 // login：200 → (token, true)；401 → ("", false)；其他/连接失败 → error。
 func login(base, username, password string) (string, bool, error) {
 	status, body, err := requestJSON("POST", base, "/api/v1/user/login",

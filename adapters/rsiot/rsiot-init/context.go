@@ -32,6 +32,7 @@ type RsiotVars struct {
 	DevmodelProjection   string
 	SeedDir              string
 	Upstream             string
+	AgentAccessKey       string
 }
 
 func loadContext(path string) (*Context, error) {
@@ -134,6 +135,7 @@ func (c *Context) RsiotVars() RsiotVars {
 		DevmodelProjection:   stringField(raw, "devmodel_projection", ""),
 		SeedDir:              stringField(raw, "seed_dir", "seed"),
 		Upstream:             stringField(raw, "upstream", "core"),
+		AgentAccessKey:       stringField(raw, "agent_access_key", ""),
 	}
 }
 

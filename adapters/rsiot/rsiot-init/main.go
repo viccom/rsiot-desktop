@@ -71,7 +71,9 @@ func usage() {
 
   init           生成 rs-iot.toml / credentials.json（幂等；固定口令模式不写凭据）
   secure-admin   管理员口令轮换/固定口令就位（仅回环核心；远端跳过）
-  seed | demo    把 seed/*/manifest.json 的模型/设备/实例/画面幂等灌进核心（只补缺不覆盖）`)
+  seed | demo    把 seed/*/manifest.json 的模型/设备/实例/画面幂等灌进核心（只补缺不覆盖）
+  agent          Agent 接入面 provision：设置演示 accesskey（[vars.rsiot].agent_access_key）并写
+                 data/agent-access.json（MCP 命令 / RSIOT_BASE / 凭据；远端核心或未配 key 时跳过）`)
 }
 
 func main() {
@@ -111,6 +113,8 @@ func main() {
 		code = cmdSecureAdmin(ctx, vars)
 	case "seed", "demo":
 		code = cmdSeed(ctx, vars, opts)
+	case "agent":
+		code = cmdAgent(ctx, vars)
 	default:
 		fmt.Fprintf(os.Stderr, "未知命令 %s\n", command)
 		usage()

@@ -482,7 +482,23 @@ Windows 真机按同一份 `smoke.sh` 的清单逐条验。
 
 ---
 
-## 11. 常见坑
+## 11. Agent 接入（MCP / REST）
+
+适配包的系统若有 MCP（如 rs-iot 的 feature `mcp`，92 个工具，stdio `bin\rs-iot.exe mcp`）：
+- 客户端（workbuddy/豆包/Claude Desktop…）配置 command + `RSIOT_BASE` + `RSIOT_ACCESS_KEY`
+  （或 `RSIOT_JWT`）；便携包端口与缺省不同，**env 必须显式给**。
+- 用 `rsiot-init agent` 这类钩子做 provision：设演示 accesskey（幂等：用 `X-Access-Key` 探一个
+  受保护只读端点，200 即跳过）+ 写 `data/agent-access.json`（0600，机器可读的凭据与命令）。
+- 风险分级：工具描述声明 "requires approval"（Write）由客户端审批；高危写可
+  `RSIOT_MCP_DENY_CRITICAL_WRITES=1` 硬拦。
+
+没有 MCP 的系统（simulator、多数 Web 服务）：REST 即 Agent 面——在 `smoke.sh` 里把
+「登录 → 增删改查 → 删除」各探一条，包内写一页 REST 对照（参见 `adapters/rsiot/AGENT.md` §2）。
+
+已知缺口（记录，未排期）：rs-iot MCP 目前只有 stdio 传输；远程 SaaS Agent 免本地进程需
+streamable HTTP 传输——属于 rs-iot 仓库的 feature 开发（要编译），便携包侧无法仅用配置解决。
+
+## 12. 常见坑
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
@@ -503,7 +519,7 @@ Windows 真机按同一份 `smoke.sh` 的清单逐条验。
 
 ---
 
-## 12. 参考实现索引
+## 13. 参考实现索引
 
 - `adapters/rsiot/adapter.toml`：有钩子、有 Go 初始化程序、有 secrets、有 simulator 门禁的完整清单。
 - `adapters/rsiot/build.sh`：Go 交叉构建（`CGO_ENABLED=0`）示例。
@@ -513,4 +529,5 @@ Windows 真机按同一份 `smoke.sh` 的清单逐条验。
 - `adapters/simv2-demo/`：无钩子、后端自带统一入口、`exe_icon`、`root_exe` 改名、载荷端口改写的示例。
 - `packaging/tests/shape_gate_selftest.sh`：门禁自测（新增门禁规则时照它加用例）。
 - `packaging/tests/test_adapter.py` / `test_pe_icon.py`：清单解析与 PE 图标解析的单元测试。
+- `adapters/rsiot/AGENT.md`：Agent 接入指南（MCP 配置 JSON、92 工具三档表、REST 对照、凭据文件）——打包时随包分发。
 - 内核/宿主行为与设计：`docs/2026-12-29-generic-desktop-base-design.md`、`docs/plans/2026-12-29-generic-desktop-base.md`。

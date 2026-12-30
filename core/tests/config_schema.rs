@@ -105,7 +105,8 @@ fn host_routes_and_profile_are_declared() {
     assert_eq!(config.host.proxies[1].mount, "/api/gw/login");
     assert_eq!(config.host.proxies[2].mount, "/api/sim");
 
-    // 外部初始化钩子（取代 first_run / 口令 / 播种）
+    // 外部初始化钩子（取代 first_run / 口令 / 播种）：rsiot-agent（Agent 接入面）
+    // 排在 seed 之前——accesskey 就位与演示工程灌库相互独立，agent 失败不拖累 seed
     let hooks: Vec<(&str, &str, bool)> = config
         .hooks
         .iter()
@@ -116,6 +117,7 @@ fn host_routes_and_profile_are_declared() {
         vec![
             ("rsiot-init", "pre_start", true),
             ("rsiot-secure-admin", "post_start", false),
+            ("rsiot-agent", "post_start", false),
             ("rsiot-seed", "post_start", true),
         ]
     );
