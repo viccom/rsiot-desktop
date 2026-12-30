@@ -7,7 +7,7 @@
 #   - 关窗 = tray（最小化到托盘，后台继续运行）；窗口标题、图标、尺寸、顶栏文案都取自本文件。
 #
 # 便携包布局（与 rs-iot 演示包同一形状，verify-package-shape.sh 锁定）：
-#   rsiot-desktop.exe      包根唯一可执行文件（壳；与 rs-iot 演示包是同一个二进制）
+#   simv2-desktop.exe      包根唯一可执行文件（壳；同一份壳源码，本包改名并嵌入自己的文件图标）
 #   bin/                   rsiotctl.exe / webapp-host.exe / simulator.exe / demo-host.exe
 #   simulator/             plant.yaml + scripts/*.lua（仿真器自己的配置，cwd 指向此目录）
 #   web/ seed/ shell/      HMI 前端 / 演示画面种子 / 外壳页 + 窗口图标

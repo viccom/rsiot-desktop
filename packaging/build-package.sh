@@ -109,7 +109,13 @@ if [[ ! -x "$HOST_CTL" ]] || ! is_fresh "$HOST_CTL" "$ROOT/core/src"; then
   (cd "$ROOT" && cargo build -j "$JOBS" --release -p rsiot-desktop-core --bin rsiotctl)
 fi
 
-# ---- 壳：Tauri 可执行（可选输入；Windows 交付包必须带）----
+# ---- 壳：Tauri 可执行（Windows 交付包必须带）----
+# Windows 缺省**每次现建**，而不是复用 target 里的旧 exe：适配包声明了 exe_icon 时经 SHELL_ICON
+# 把该图标嵌进 exe；没声明的包也要重建一次，否则会复用上一个包留下的图标（两个包的 exe 图标会串）。
+# 外部传入 SHELL_BIN 时按原样使用——此时 exe 图标由调用方负责，交付门禁仍会核对。
+if [[ -n "$ADAPTER_EXE_ICON" && ! -f "$ADAPTER_EXE_ICON" ]]; then
+  die "适配包声明的 exe_icon 不存在：$ADAPTER_EXE_ICON"
+fi
 detect_shell() {
   if [[ "$PLATFORM" == windows ]]; then
     echo "$ROOT/target/tauri-windows/$WINDOWS_TARGET/release/rsiot-desktop.exe"
@@ -117,7 +123,19 @@ detect_shell() {
     echo "$ROOT/target/tauri-linux/release/rsiot-desktop"
   fi
 }
-SHELL_BIN="${SHELL_BIN:-$(detect_shell)}"
+if [[ "$PLATFORM" == windows ]]; then
+  if [[ -n "${SHELL_BIN:-}" ]]; then
+    echo "提示：使用外部 SHELL_BIN=$SHELL_BIN（不重建壳；exe 图标由交付门禁核对）" >&2
+  else
+    icon_note=""
+    [[ -n "$ADAPTER_EXE_ICON" ]] && icon_note="，exe 图标 $ADAPTER_EXE_ICON"
+    echo "[package] 构建壳（packaging/build-tauri-windows.sh${icon_note}）"
+    SHELL_ICON="$ADAPTER_EXE_ICON" bash "$ROOT/packaging/build-tauri-windows.sh"
+    SHELL_BIN="$(detect_shell)"
+  fi
+else
+  SHELL_BIN="${SHELL_BIN:-$(detect_shell)}"
+fi
 if [[ -n "$SHELL_BIN" && ! -f "$SHELL_BIN" ]]; then
   echo "提示：SHELL_BIN 不存在（$SHELL_BIN）→ 包内不含桌面壳" >&2
   SHELL_BIN=""
@@ -332,6 +350,7 @@ uncommitted="$(printf '%s\n' "$uncommitted_all" | head -20 | paste -sd ',' -)"
   echo "build: $BUILD_CMD (rustc $(rustc --version | cut -d' ' -f2))"
   echo "inputs: $inputs"
   [[ -n "$SIM_FEATURES_LINE" ]] && echo "simulator features: $SIM_FEATURES_LINE"
+  [[ -n "$ADAPTER_EXE_ICON" ]] && echo "exe icon: $ADAPTER_EXE_ICON（构建期经 SHELL_ICON → TAURI_CONFIG 覆盖 bundle.icon 嵌入壳 exe；门禁 packaging/pe-icon.py 核对）"
   echo "layout: root exe = $ADAPTER_ROOT_EXE$EXT only; bin/ = $(ls "$PKG/bin" | sed 's/\.exe$//' | tr '\n' ' ' | sed 's/ $//'); close_behavior = $(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb")).get("app",{}).get("close_behavior","<default>"))' "$PKG/console.toml")"
   [[ -f "$STAGE/buildinfo.txt" ]] && cat "$STAGE/buildinfo.txt"
   echo

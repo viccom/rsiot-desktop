@@ -1,6 +1,7 @@
 # simulator-v2 + HMI 演示包 —— Agent 指南
 
-本包由 **rsiot-desktop 通用桌面基座**打包：桌面壳是 `rsiot-desktop.exe`，命令行编排是
+本包由 **rsiot-desktop 通用桌面基座**打包：桌面壳是 `simv2-desktop.exe`（与 rs-iot 演示包同一份
+壳源码，本包改名并在构建期嵌入自己的文件图标 `icon.ico`），命令行编排是
 `bin\rsiotctl.exe`（Linux 包为 `bin/rsiotctl`），单口 Web 宿主是 `bin/webapp-host.exe`。
 
 领域知识（`plant.yaml`、`scripts/*.lua`、`seed/`、演示 API 的用法与能做/不能做的边界）在
@@ -11,7 +12,7 @@
 
 | 原演示包（demo-agent-guide.md 里的写法） | 本包 |
 |---|---|
-| 双击 `desktop-console.exe` | 双击 `rsiot-desktop.exe` |
+| 双击 `desktop-console.exe` | 双击 `simv2-desktop.exe` |
 | `./bin/consolectl start \| stop \| status \| snapshot` | `bin\rsiotctl.exe status \| start \| stop \| snapshot \| doctor` |
 | 统一入口 `http://127.0.0.1:18080`（demo-host 直连） | `http://127.0.0.1:21040`（webapp-host → demo-host；**URL 路径完全不变**） |
 | 仿真器直连 `http://127.0.0.1:28080` | `http://127.0.0.1:21050`；demo-host 自身监听 `127.0.0.1:21060` |

@@ -17,7 +17,8 @@ id = "simv2-demo"
 title = "simulator-v2 + HMI 演示（Lua 客户端通讯档）"
 variant = "simv2-lua-io"
 package_dir = "simv2-demo"
-root_exe = "rsiot-desktop"          # 与 rs-iot 演示包是同一个壳二进制，标题/图标取自 console.toml
+root_exe = "simv2-desktop"           # 包根壳 exe 名（与 rs-iot 演示包同一个壳源码，本包改名以便区分）
+exe_icon = "repo:adapters/simv2-demo/icon.ico"   # 壳 exe 的文件图标（构建期嵌入；运行期窗口/托盘图标见 console.toml [app].icon）
 console_toml = "adapters/simv2-demo/console.toml"
 repos = ["simulator-v2", "hmi-studio-v2"]
 

@@ -231,6 +231,15 @@ class AdapterManifestTest(unittest.TestCase):
         self.assertEqual(out["ADAPTER_SIM_FEATURES"], "rest,lua")
         self.assertEqual(out["ADAPTER_REPOS"], "rs-iot")
 
+    def test_exe_icon_is_resolved(self) -> None:
+        self.manifest.write_text(manifest().replace('repos = ["rs-iot"]', 'repos = ["rs-iot"]\nexe_icon = "repo:brand/icon.ico"'))
+        out = eval_in_bash(self.shell(), ["ADAPTER_EXE_ICON"])
+        self.assertEqual(out["ADAPTER_EXE_ICON"], str(self.base / "repo/brand/icon.ico"))
+
+    def test_exe_icon_defaults_to_empty(self) -> None:
+        out = eval_in_bash(self.shell(), ["ADAPTER_EXE_ICON"])
+        self.assertEqual(out["ADAPTER_EXE_ICON"], "")
+
     def test_without_simulator_section_fields_are_empty(self) -> None:
         text = manifest().split("[simulator]")[0]
         self.manifest.write_text(text)
@@ -326,6 +335,14 @@ class AdapterManifestRejectTest(unittest.TestCase):
     def test_missing_console_toml_is_rejected(self) -> None:
         (self.adapter / "console.toml").unlink()
         self.assert_rejected("console.toml")
+
+    def test_exe_icon_must_be_ico(self) -> None:
+        self.manifest.write_text(manifest().replace('repos = ["rs-iot"]', 'repos = ["rs-iot"]\nexe_icon = "repo:brand/icon.png"'))
+        self.assert_rejected(".ico")
+
+    def test_exe_icon_unknown_root(self) -> None:
+        self.manifest.write_text(manifest().replace('repos = ["rs-iot"]', 'repos = ["rs-iot"]\nexe_icon = "nope:brand/icon.ico"'))
+        self.assert_rejected("nope")
 
     def test_simulator_bin_must_reference_a_binary(self) -> None:
         self.manifest.write_text(manifest().replace('bin = "simulator"', 'bin = "ghost"'))

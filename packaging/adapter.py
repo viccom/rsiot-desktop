@@ -32,6 +32,7 @@ TOP_KEYS = {
     "package_dir",
     "root_exe",
     "console_toml",
+    "exe_icon",
     "repos",
     "roots",
     "secrets",
@@ -96,6 +97,16 @@ def compile_manifest(
     if not console.is_file():
         raise ManifestError(f"console_toml 指向的文件不存在：{console}")
 
+    # exe_icon（可选）：Windows 包根壳 exe 的文件图标（.ico）。构建期经 SHELL_ICON → TAURI_CONFIG
+    # 覆盖 bundle.icon 嵌入（tauri-build/src/lib.rs 的 bundle.icon[.ico] 选取），打包后由
+    # packaging/pe-icon.py 核对；Linux ELF 无图标资源，该项只在 Windows 包生效。
+    exe_icon_decl = data.get("exe_icon")
+    if exe_icon_decl is not None:
+        if not isinstance(exe_icon_decl, str) or not exe_icon_decl.strip():
+            raise ManifestError("exe_icon 必须是非空字符串（<根>:<相对路径>，指向 .ico）")
+        if not exe_icon_decl.lower().endswith(".ico"):
+            raise ManifestError(f"exe_icon 必须指向 .ico：{exe_icon_decl!r}")
+
     roots = data.get("roots", {})
     for name, spec in roots.items():
         if not NAME_RE.match(name) or name in ("repo", "workspace"):
@@ -130,6 +141,8 @@ def compile_manifest(
                 f"{what} 用了未定义的根 {head!r}（可用：repo、workspace、{sorted(roots)}）：{value!r}"
             )
         return workspace / path
+
+    exe_icon = resolve_prefixed(exe_icon_decl, "exe_icon") if exe_icon_decl is not None else None
 
     # ---- [roots] 输出：命名根的生效路径（buildinfo 记录用）----
     for name in sorted(roots):
@@ -245,6 +258,7 @@ def compile_manifest(
         scalar(f"ADAPTER_{key}", data[key.lower()])
     scalar("ADAPTER_DIR", adapter_dir)
     scalar("ADAPTER_CONSOLE_TOML", console)
+    scalar("ADAPTER_EXE_ICON", exe_icon if exe_icon else "")
     for var, filename in HOOKS.items():
         hook = adapter_dir / filename
         scalar(f"ADAPTER_{var}_HOOK", hook if hook.is_file() else "")

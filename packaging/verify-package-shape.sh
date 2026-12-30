@@ -104,6 +104,19 @@ if [[ -f "$PKG/$ADAPTER_ROOT_EXE$EXT" ]]; then
   check_fresh "$ADAPTER_ROOT_EXE$EXT" "$ROOT/webapp-host/assets/shell" "壳内嵌外壳资产"
   # 壳内嵌 core：旧壳遇到新 console.toml 会直接解析失败，所以壳 exe 也要带 v2 标记。
   check_marker "$ADAPTER_ROOT_EXE$EXT" "DESKTOP_CONTEXT_FILE" "壳内嵌 core 钩子上下文（v2）"
+  # exe 文件图标（适配包声明 exe_icon 时）：只读解析 PE 资源，比对内嵌图标与声明的 .ico。
+  # Windows 才有意义（ELF 无图标资源）；构建期经 SHELL_ICON → TAURI_CONFIG 覆盖 bundle.icon 嵌入。
+  if [[ -n "$ADAPTER_EXE_ICON" ]]; then
+    if [[ -n "$EXT" ]]; then
+      if icon_out="$(python3 "$ROOT/packaging/pe-icon.py" --check "$PKG/$ADAPTER_ROOT_EXE$EXT" "$ADAPTER_EXE_ICON" 2>&1)"; then
+        ok "exe 图标：$icon_out"
+      else
+        bad "exe 文件图标与适配包声明的 .ico 不一致：$icon_out"
+      fi
+    else
+      skip "exe 图标：Linux ELF 无图标资源（exe_icon 只作用于 Windows 包）"
+    fi
+  fi
 else
   # Windows 交付包必须带壳；Linux 测试包可无壳（本机无 webkit2gtk-4.1，壳只能交叉编到 Windows）
   if [[ -n "$EXT" ]]; then bad "Windows 包缺壳 $ADAPTER_ROOT_EXE$EXT（SHELL_BIN 未传或不存在？）"

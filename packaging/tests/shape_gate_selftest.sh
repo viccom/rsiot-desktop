@@ -138,6 +138,22 @@ if [[ -n "$HOST_CTL" ]]; then
 fi
 copy_pkg; rm -f "$TMP/copy/portable.marker"
 expect_reject "缺便携标记" "portable.marker 缺失" "缺 portable.marker"
+# 适配包声明了 exe_icon 时：把门禁换成「基座默认图标」作为期望值，必须因图标不符而拒绝
+#（证明「交付字节里的图标 == 适配包声明的 .ico」这条门禁是有效的）
+if [[ -n "$ADAPTER_EXE_ICON" && -f "$PKG/$ADAPTER_ROOT_EXE$EXT" && -f "$ROOT/src-tauri/icons/icon.ico" ]]; then
+  mkdir -p "$TMP/alt/$ADAPTER_ID"
+  sed 's#^exe_icon = .*#exe_icon = "repo:src-tauri/icons/icon.ico"#' "$MANIFEST" > "$TMP/alt/$ADAPTER_ID/adapter.toml"
+  if cmp -s "$TMP/alt/$ADAPTER_ID/adapter.toml" "$MANIFEST"; then
+    echo "FAIL exe 图标不符：替换 exe_icon 的 sed 未生效" >&2; FAILED=$((FAILED + 1))
+  else
+    HOST_CTL="$HOST_CTL" bash "$GATE" --platform "$PLATFORM" --manifest "$TMP/alt/$ADAPTER_ID/adapter.toml" "$TMP/copy" >"$TMP/out" 2>&1; rc=$?
+    if [[ "$rc" -ne 0 ]] && grep -qE '图标.*不一致' "$TMP/out"; then
+      echo "ok   exe 图标不符：门禁拒绝（期望基座图标、exe 内是适配包图标）"; PASS=$((PASS + 1))
+    else
+      echo "FAIL exe 图标不符：门禁没有拒绝（rc=$rc）" >&2; grep -E 'FAIL|图标' "$TMP/out" | head -3 >&2; FAILED=$((FAILED + 1))
+    fi
+  fi
+fi
 if [[ -n "$EXT" ]]; then
   copy_pkg; rm -f "$TMP/copy/$ADAPTER_ROOT_EXE$EXT"
   expect_reject "Windows 包缺壳" "包根没有壳" "Windows 包缺壳"

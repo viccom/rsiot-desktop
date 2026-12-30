@@ -3,6 +3,10 @@
 #
 # 用法：packaging/build-tauri-windows.sh [额外 cargo 参数…]
 # 产物：target/tauri-windows/x86_64-pc-windows-msvc/release/rsiot-desktop.exe
+# 环境：SHELL_ICON=<x.ico>  用该 .ico 作为壳 exe 的文件图标（同时成为缺省窗口/托盘图标）：
+#         经 TAURI_CONFIG 覆盖 bundle.icon（tauri-build 取 bundle.icon 里第一个 .ico 交给 tauri-winres），
+#         build script 因 TAURI_CONFIG 变化重跑 → 重新嵌入图标资源。
+#         不设 = 沿用 src-tauri/tauri.conf.json 的 bundle.icon（基座图标）。
 # 说明：Tauri 2 的资源编译（tauri-build → embed-resource）需要 llvm-rc/rc；若环境缺少，
 #       脚本会在日志中给出明确错误（不静默降级）。
 set -euo pipefail
@@ -23,6 +27,20 @@ fi
 if ! rustup target list --installed | grep -qx "$TARGET"; then
   echo "rustup 未安装目标 $TARGET（rustup target add $TARGET）" >&2
   exit 1
+fi
+
+if [[ -n "${SHELL_ICON:-}" ]]; then
+  [[ -f "$SHELL_ICON" ]] || { echo "SHELL_ICON 不存在：$SHELL_ICON" >&2; exit 1; }
+  icon_abs="$(realpath "$SHELL_ICON")"
+  # 与调用方已有的 TAURI_CONFIG 合并（只覆盖 bundle.icon），避免把别处的覆盖项静默丢掉
+  export TAURI_CONFIG="$(python3 - "$icon_abs" <<'PYICON'
+import json, os, sys
+cfg = json.loads(os.environ.get("TAURI_CONFIG") or "{}")
+cfg.setdefault("bundle", {})["icon"] = [sys.argv[1]]
+print(json.dumps(cfg))
+PYICON
+)"
+  echo "[tauri] 壳图标：$icon_abs（TAURI_CONFIG 覆盖 bundle.icon）"
 fi
 
 cd "$ROOT/src-tauri"

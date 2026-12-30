@@ -15,7 +15,7 @@ simulator-v2 + HMI 演示包（Windows x64）
 一键运行
 --------
 1. 解压本目录到任意位置（无需管理员权限；路径建议不要含中文，避免个别 WebView2 场景问题）。
-2. 双击 rsiot-desktop.exe：壳按依赖顺序拉起 协议仿真器 → 演示后端 → Web 宿主，就绪后直接打开 HMI 画面；
+2. 双击 simv2-desktop.exe：壳按依赖顺序拉起 协议仿真器 → 演示后端 → Web 宿主，就绪后直接打开 HMI 画面；
    顶栏可切换「Simulator 控制台」。
 3. HMI 演示登录：用户名任意、口令任意非空。
 4. 也可以只用命令行（在包根开一个 cmd：Shift+右键包根目录 →「在此处打开终端」）：
@@ -30,7 +30,7 @@ simulator-v2 + HMI 演示包（Windows x64）
   不在列表里、也不会被停——页面始终活着，停完可直接再点「启动演示」。面板右上角 × 或 Esc 关闭面板。
 - 面板「完全退出」 / 托盘右键「完全退出」：停止全部后台服务（含 Web 宿主）并关闭桌面程序。
 - 关闭窗口（×）：**最小化到系统托盘**，后台继续运行（console.toml 的 close_behavior = "tray"）。
-  托盘左键：切换窗口显示/隐藏；再次双击 rsiot-desktop.exe 也会把窗口拉回。
+  托盘左键：切换窗口显示/隐藏；再次双击 simv2-desktop.exe 也会把窗口拉回。
   - 想让 × 直接全停并退出：console.toml 的 close_behavior 改成 "stop"。
   - 想让 × 直接退出、服务留在后台（无托盘）：改成 "keep"。
 - 命令行 bin\rsiotctl stop：停全部后台服务（含 Web 宿主），壳窗口不关。
@@ -43,7 +43,8 @@ simulator-v2 + HMI 演示包（Windows x64）
 
 目录说明（包根只有一个可执行文件：壳）
 --------------------------------------
-rsiot-desktop.exe      桌面壳（单窗口：顶栏切换 + iframe + 服务抽屉）——包根唯一的 exe
+simv2-desktop.exe      桌面壳（单窗口：顶栏切换 + iframe + 服务抽屉）——包根唯一的 exe
+                       （与 rs-iot 演示包同一份壳源码；本包改名并嵌入自己的文件图标，任务栏/资源管理器可区分）
 bin/                   所有可执行文件都在这里
   rsiotctl.exe         命令行编排（status/start/stop/snapshot/doctor…）
   webapp-host.exe      单口同源 Web 宿主（:21040）——常驻控制台
