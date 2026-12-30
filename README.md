@@ -122,6 +122,9 @@ rsiotctl catalog [--json]
 
 ## 适配包（把一个前后端系统变成便携包）
 
+> **完整指南**：`docs/guide-portable-packages.md` —— 能力与明确约束、`console.toml` / `adapter.toml` 全字段、
+> 钩子契约与「像 rsiot-init 这样的数据初始化程序怎么写」、打包/门禁/冒烟命令、图标与改名、多包并存、常见坑。
+
 适配包 = `adapters/<id>/` 一个目录；组装器与门禁只认清单，不含任何具体系统的逻辑。
 两个现成的例子结构不同，可对照着看：
 
@@ -131,6 +134,7 @@ rsiotctl catalog [--json]
 | `[[hooks]]` | 3 个（`rsiot-init`：生成配置 / 口令 / 播种） | 无 |
 | 宿主路由 | 3 条静态挂载 + 3 条反代 | 1 条：整站反代到 demo-host |
 | 自带可执行 | `rsiot-init`（`build.sh` 用 Go 构建） | `simulator` + `demo-host`（`build.sh` 用 cargo 构建） |
+| 包根壳 exe / 文件图标 | `rsiot-desktop.exe` / 基座默认图标 | `simv2-desktop.exe` / 自己的 `icon.ico`（构建期经 `TAURI_CONFIG` 覆盖 `bundle.icon` 嵌入，门禁用 `packaging/pe-icon.py` 核对） |
 | 外部输入 | `rs-iot`、`simulator` 取各仓现成产物 | 载荷取 simulator-v2 的演示包输出 |
 | 关窗 | `tray` | `tray` |
 
@@ -139,7 +143,8 @@ rsiotctl catalog [--json]
 id = "demo"                      # = 目录名
 variant = "demo"                 # zip 名 / dist 目录名里的「档位」
 package_dir = "demo-desktop"     # 解压后的顶层目录
-root_exe = "rsiot-desktop"       # 包根唯一可执行（壳）
+root_exe = "rsiot-desktop"       # 包根唯一可执行（壳）的**文件名**（按包可改名，如 simv2-desktop）
+exe_icon = "repo:adapters/demo/icon.ico"   # 可选：Windows 壳 exe 的文件图标（构建期嵌入；Linux ELF 无此资源）
 console_toml = "adapters/demo/console.toml"
 repos = ["demo-backend"]         # buildinfo 记录这些仓的 commit
 
