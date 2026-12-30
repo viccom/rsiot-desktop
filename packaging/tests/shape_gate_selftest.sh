@@ -108,6 +108,10 @@ PY
 expect_reject "平台格式不符" "webapp-host 的文件头被破坏" "不是 $PLATFORM 可执行文件"
 copy_pkg; touch -d "2000-01-01 00:00:00" "$TMP/copy/bin/webapp-host$EXT"
 expect_reject "过期产物（基座）" "webapp-host 早于源码最新改动" "webapp-host.*早于源码最新改动"
+# 反向护栏：core/tests 的改动不进 rsiotctl 字节，只改测试不应被判「过期」（新鲜度基准 = core/src）
+copy_pkg
+touch "$ROOT/core/tests/$(ls "$ROOT/core/tests" | head -1)" 2>/dev/null || true
+expect_accept "只改 core/tests 不触发过期"
 if [[ -n "$MARKER_BIN" ]]; then
   copy_pkg; touch -d "2000-01-01 00:00:00" "$TMP/copy/$MARKER_BIN"
   expect_reject "过期产物（适配包）" "$MARKER_BIN 早于其源码最新改动" "$(basename "$MARKER_BIN").*早于源码最新改动"

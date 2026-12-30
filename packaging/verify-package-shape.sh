@@ -123,7 +123,9 @@ else
   if [[ -n "$EXT" ]]; then bad "Windows 包缺壳 $ADAPTER_ROOT_EXE$EXT（SHELL_BIN 未传或不存在？）"
   else skip "壳：Linux 包未带 $ADAPTER_ROOT_EXE（本机无 WebView，属预期）"; fi
 fi
-check_fresh "bin/rsiotctl$EXT" "$ROOT/core" "rsiotctl"
+# 新鲜度基准 = core/src（运行字节只来自 lib+bin；core/tests 的改动不进 rsiotctl，
+# 算进去会让「只改测试」也触发假阳性重编——2026-12-30 实测 config_schema.rs 改动被误判过期）
+check_fresh "bin/rsiotctl$EXT" "$ROOT/core/src" "rsiotctl"
 # 新鲜度只比 **Rust 源码**：webapp-host 的 assets/shell/* 是运行时从磁盘 shell/ 目录读的
 # 纯资产（无 include_str/include_bytes，不入 exe），拿它比 exe mtime 会误判"复用过期产物"。
 # 资产的"字节 = 源码"由下方 check_content 单独锁定。
