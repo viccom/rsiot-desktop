@@ -37,6 +37,8 @@ PY
 {
   echo "simulator demo: simulator/plant.demo.yaml <- simulator-v2/examples/plant-demo-ninescreen.yaml (7 devices; rest 21030; slaves modbus 25020 / opcua 24840 / iec104 24104) + simulator/scripts/{plant_demo,pv_model,genset_model,meters_model,vsd_model,packaging_model,wtp}.lua"
   echo "demo seed: $SEED_SUMMARY <- packaging/gen-seed.sh"
+  echo "  点位语义：seed 灌库时写入 desc/unit（gen-seed ← extract-point-meta.py ← hmi-studio-v2 画面源），"
+  echo "  Agent 经 rsiot_list_effective_tags / GET /api/v1/tags 查询；画面创作指南在包内 HMI-AUTHORING.md。"
   echo "agent: MCP 已编入 rs-iot（feature mcp，默认开启；92 工具，stdio：bin\\rs-iot.exe mcp）；"
   echo "  agent 钩子（post_start）设演示 accesskey（[vars.rsiot].agent_access_key）并写 data\\agent-access.json；"
   echo "  客户端配置与 REST 对照见包内 AGENT.md。simulator/HMI 无 MCP：经宿主同源 REST（/api/sim、/api/rsiot）。"

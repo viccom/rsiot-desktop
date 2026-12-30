@@ -13,6 +13,9 @@ Agent（workbuddy、豆包、Claude Desktop 等支持 MCP stdio 的客户端，�
 
 ## 1. MCP 接入（rs-iot 核心：增删改查全覆盖）
 
+> **要做 HMI 画面 / 3D 场景**：先读包内 **`HMI-AUTHORING.md`**（画面文档结构、图元目录、数据绑定、
+> 3D 模型键目录、点位中文名/单位的查询方式与无专用模型时的组合配方）。
+
 ### 1.1 客户端配置（stdio MCP，通用形态）
 
 ```json

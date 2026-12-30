@@ -115,6 +115,10 @@ platforms = ["windows"]
 src = "repo:adapters/rsiot/AGENT.md"        # Agent 接入指南（MCP 92 工具 / REST / accesskey）
 dst = "AGENT.md"
 
+[[payload]]
+src = "repo:adapters/rsiot/HMI-AUTHORING.md"  # HMI 画面创作指南（文档结构/图元目录/绑定/3D 契约/点位语义）
+dst = "HMI-AUTHORING.md"
+
 # ---- 机密注入：占位符所在键由环境变量在打包时替换；未设则删除该行（不把 token 提交进公开仓）----
 [[secrets]]
 placeholder = "__RSIOT_DMP_TOKEN__"

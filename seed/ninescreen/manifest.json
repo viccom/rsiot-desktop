@@ -8,7 +8,8 @@
     {
      "name": "tank_level",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/plant_demo/tank_level"
+     "addr": "ns=2;s=Devices/plant_demo/tank_level",
+     "desc": "TK-101 液位"
     },
     {
      "name": "tank_setpoint",
@@ -18,7 +19,8 @@
     {
      "name": "pump_run",
      "data_type": "uint16",
-     "addr": "ns=2;s=Devices/plant_demo/pump_run"
+     "addr": "ns=2;s=Devices/plant_demo/pump_run",
+     "desc": "P-101 泵状态"
     },
     {
      "name": "pump_flow",
@@ -28,7 +30,8 @@
     {
      "name": "pump_mode",
      "data_type": "uint16",
-     "addr": "ns=2;s=Devices/plant_demo/pump_mode"
+     "addr": "ns=2;s=Devices/plant_demo/pump_mode",
+     "desc": "P-101 模式"
     },
     {
      "name": "pump_power_kw",
@@ -43,7 +46,8 @@
     {
      "name": "filter_dp",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/plant_demo/filter_dp"
+     "addr": "ns=2;s=Devices/plant_demo/filter_dp",
+     "desc": "过滤压差"
     },
     {
      "name": "filter_flow",
@@ -78,7 +82,8 @@
     {
      "name": "clear_level",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/plant_demo/clear_level"
+     "addr": "ns=2;s=Devices/plant_demo/clear_level",
+     "desc": "TK-102 液位"
     },
     {
      "name": "clear_chlorine",
@@ -88,7 +93,8 @@
     {
      "name": "dose_speed",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/plant_demo/dose_speed"
+     "addr": "ns=2;s=Devices/plant_demo/dose_speed",
+     "desc": "计量泵"
     },
     {
      "name": "dose_flow",
@@ -108,12 +114,14 @@
     {
      "name": "supply_mode",
      "data_type": "uint16",
-     "addr": "ns=2;s=Devices/plant_demo/supply_mode"
+     "addr": "ns=2;s=Devices/plant_demo/supply_mode",
+     "desc": "P-102 模式"
     },
     {
      "name": "supply_pressure",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/plant_demo/supply_pressure"
+     "addr": "ns=2;s=Devices/plant_demo/supply_pressure",
+     "desc": "供水压力"
     },
     {
      "name": "supply_flow",
@@ -123,7 +131,8 @@
     {
      "name": "supply_demand",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/plant_demo/supply_demand"
+     "addr": "ns=2;s=Devices/plant_demo/supply_demand",
+     "desc": "需求流量"
     },
     {
      "name": "supply_power_kw",
@@ -143,502 +152,682 @@
     {
      "name": "irradiance",
      "data_type": "float",
-     "addr": "holding:0:f32:ABCD"
+     "addr": "holding:0:f32:ABCD",
+     "desc": "板面辐照度",
+     "unit": "W/m²"
     },
     {
      "name": "ambient",
      "data_type": "float",
-     "addr": "holding:2:f32:ABCD"
+     "addr": "holding:2:f32:ABCD",
+     "desc": "环境温度",
+     "unit": "°C"
     },
     {
      "name": "cell_temp",
      "data_type": "float",
-     "addr": "holding:4:f32:ABCD"
+     "addr": "holding:4:f32:ABCD",
+     "desc": "组件温度",
+     "unit": "°C"
     },
     {
      "name": "dc_total_kw",
      "data_type": "float",
-     "addr": "holding:6:f32:ABCD"
+     "addr": "holding:6:f32:ABCD",
+     "desc": "阵列直流总功率",
+     "unit": "kW"
     },
     {
      "name": "ac_total_kw",
      "data_type": "float",
-     "addr": "holding:8:f32:ABCD"
+     "addr": "holding:8:f32:ABCD",
+     "desc": "逆变器交流总功率",
+     "unit": "kW"
     },
     {
      "name": "station_kw",
      "data_type": "float",
-     "addr": "holding:10:f32:ABCD"
+     "addr": "holding:10:f32:ABCD",
+     "desc": "站点交流功率（扣厂用电）",
+     "unit": "kW"
     },
     {
      "name": "pv_total_kw",
      "data_type": "float",
-     "addr": "holding:12:f32:ABCD"
+     "addr": "holding:12:f32:ABCD",
+     "desc": "站点功率（兼容别名）",
+     "unit": "kW"
     },
     {
      "name": "grid_kw",
      "data_type": "float",
-     "addr": "holding:14:f32:ABCD"
+     "addr": "holding:14:f32:ABCD",
+     "desc": "上网功率",
+     "unit": "kW"
     },
     {
      "name": "grid_import_kw",
      "data_type": "float",
-     "addr": "holding:16:f32:ABCD"
+     "addr": "holding:16:f32:ABCD",
+     "desc": "购电功率",
+     "unit": "kW"
     },
     {
      "name": "aux_kw",
      "data_type": "float",
-     "addr": "holding:18:f32:ABCD"
+     "addr": "holding:18:f32:ABCD",
+     "desc": "厂用电",
+     "unit": "kW"
     },
     {
      "name": "energy_today",
      "data_type": "float",
-     "addr": "holding:20:f32:ABCD"
+     "addr": "holding:20:f32:ABCD",
+     "desc": "今日发电量",
+     "unit": "kWh"
     },
     {
      "name": "energy_export",
      "data_type": "float",
-     "addr": "holding:22:f32:ABCD"
+     "addr": "holding:22:f32:ABCD",
+     "desc": "今日上网电量",
+     "unit": "MWh"
     },
     {
      "name": "pr",
      "data_type": "float",
-     "addr": "holding:24:f32:ABCD"
+     "addr": "holding:24:f32:ABCD",
+     "desc": "性能比 PR",
+     "unit": "%"
     },
     {
      "name": "grid_v",
      "data_type": "float",
-     "addr": "holding:26:f32:ABCD"
+     "addr": "holding:26:f32:ABCD",
+     "desc": "并网点电压",
+     "unit": "V"
     },
     {
      "name": "grid_hz",
      "data_type": "float",
-     "addr": "holding:28:f32:ABCD"
+     "addr": "holding:28:f32:ABCD",
+     "desc": "电网频率",
+     "unit": "Hz"
     },
     {
      "name": "inv1_kw",
      "data_type": "float",
-     "addr": "holding:30:f32:ABCD"
+     "addr": "holding:30:f32:ABCD",
+     "desc": "1# 逆变器 AC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv1_dc_kw",
      "data_type": "float",
-     "addr": "holding:32:f32:ABCD"
+     "addr": "holding:32:f32:ABCD",
+     "desc": "1# 逆变器 DC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv1_energy_today",
      "data_type": "float",
-     "addr": "holding:34:f32:ABCD"
+     "addr": "holding:34:f32:ABCD",
+     "desc": "1# 逆变器今日电量",
+     "unit": "kWh"
     },
     {
      "name": "inv1_vdc",
      "data_type": "float",
-     "addr": "holding:36:f32:ABCD"
+     "addr": "holding:36:f32:ABCD",
+     "desc": "1# 逆变器直流电压",
+     "unit": "V"
     },
     {
      "name": "inv1_idc",
      "data_type": "float",
-     "addr": "holding:38:f32:ABCD"
+     "addr": "holding:38:f32:ABCD",
+     "desc": "1# 逆变器直流电流",
+     "unit": "A"
     },
     {
      "name": "inv1_vac",
      "data_type": "float",
-     "addr": "holding:40:f32:ABCD"
+     "addr": "holding:40:f32:ABCD",
+     "desc": "1# 逆变器交流电压",
+     "unit": "V"
     },
     {
      "name": "inv1_temp",
      "data_type": "float",
-     "addr": "holding:42:f32:ABCD"
+     "addr": "holding:42:f32:ABCD",
+     "desc": "1# 逆变器温度",
+     "unit": "°C"
     },
     {
      "name": "inv1_load_status",
      "data_type": "uint16",
-     "addr": "holding:44:u16"
+     "addr": "holding:44:u16",
+     "desc": "1# 逆变器运行"
     },
     {
      "name": "inv1_fault",
      "data_type": "uint16",
-     "addr": "holding:45:u16"
+     "addr": "holding:45:u16",
+     "desc": "1# 逆变器故障"
     },
     {
      "name": "inv2_kw",
      "data_type": "float",
-     "addr": "holding:46:f32:ABCD"
+     "addr": "holding:46:f32:ABCD",
+     "desc": "2# 逆变器 AC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv2_dc_kw",
      "data_type": "float",
-     "addr": "holding:48:f32:ABCD"
+     "addr": "holding:48:f32:ABCD",
+     "desc": "2# 逆变器 DC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv2_energy_today",
      "data_type": "float",
-     "addr": "holding:50:f32:ABCD"
+     "addr": "holding:50:f32:ABCD",
+     "desc": "2# 逆变器今日电量",
+     "unit": "kWh"
     },
     {
      "name": "inv2_vdc",
      "data_type": "float",
-     "addr": "holding:52:f32:ABCD"
+     "addr": "holding:52:f32:ABCD",
+     "desc": "2# 逆变器直流电压",
+     "unit": "V"
     },
     {
      "name": "inv2_idc",
      "data_type": "float",
-     "addr": "holding:54:f32:ABCD"
+     "addr": "holding:54:f32:ABCD",
+     "desc": "2# 逆变器直流电流",
+     "unit": "A"
     },
     {
      "name": "inv2_vac",
      "data_type": "float",
-     "addr": "holding:56:f32:ABCD"
+     "addr": "holding:56:f32:ABCD",
+     "desc": "2# 逆变器交流电压",
+     "unit": "V"
     },
     {
      "name": "inv2_temp",
      "data_type": "float",
-     "addr": "holding:58:f32:ABCD"
+     "addr": "holding:58:f32:ABCD",
+     "desc": "2# 逆变器温度",
+     "unit": "°C"
     },
     {
      "name": "inv2_load_status",
      "data_type": "uint16",
-     "addr": "holding:60:u16"
+     "addr": "holding:60:u16",
+     "desc": "2# 逆变器运行"
     },
     {
      "name": "inv2_fault",
      "data_type": "uint16",
-     "addr": "holding:61:u16"
+     "addr": "holding:61:u16",
+     "desc": "2# 逆变器故障"
     },
     {
      "name": "inv3_kw",
      "data_type": "float",
-     "addr": "holding:62:f32:ABCD"
+     "addr": "holding:62:f32:ABCD",
+     "desc": "3# 逆变器 AC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv3_dc_kw",
      "data_type": "float",
-     "addr": "holding:64:f32:ABCD"
+     "addr": "holding:64:f32:ABCD",
+     "desc": "3# 逆变器 DC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv3_energy_today",
      "data_type": "float",
-     "addr": "holding:66:f32:ABCD"
+     "addr": "holding:66:f32:ABCD",
+     "desc": "3# 逆变器今日电量",
+     "unit": "kWh"
     },
     {
      "name": "inv3_vdc",
      "data_type": "float",
-     "addr": "holding:68:f32:ABCD"
+     "addr": "holding:68:f32:ABCD",
+     "desc": "3# 逆变器直流电压",
+     "unit": "V"
     },
     {
      "name": "inv3_idc",
      "data_type": "float",
-     "addr": "holding:70:f32:ABCD"
+     "addr": "holding:70:f32:ABCD",
+     "desc": "3# 逆变器直流电流",
+     "unit": "A"
     },
     {
      "name": "inv3_vac",
      "data_type": "float",
-     "addr": "holding:72:f32:ABCD"
+     "addr": "holding:72:f32:ABCD",
+     "desc": "3# 逆变器交流电压",
+     "unit": "V"
     },
     {
      "name": "inv3_temp",
      "data_type": "float",
-     "addr": "holding:74:f32:ABCD"
+     "addr": "holding:74:f32:ABCD",
+     "desc": "3# 逆变器温度",
+     "unit": "°C"
     },
     {
      "name": "inv3_load_status",
      "data_type": "uint16",
-     "addr": "holding:76:u16"
+     "addr": "holding:76:u16",
+     "desc": "3# 逆变器运行"
     },
     {
      "name": "inv3_fault",
      "data_type": "uint16",
-     "addr": "holding:77:u16"
+     "addr": "holding:77:u16",
+     "desc": "3# 逆变器故障"
     },
     {
      "name": "inv4_kw",
      "data_type": "float",
-     "addr": "holding:78:f32:ABCD"
+     "addr": "holding:78:f32:ABCD",
+     "desc": "4# 逆变器 AC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv4_dc_kw",
      "data_type": "float",
-     "addr": "holding:80:f32:ABCD"
+     "addr": "holding:80:f32:ABCD",
+     "desc": "4# 逆变器 DC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv4_energy_today",
      "data_type": "float",
-     "addr": "holding:82:f32:ABCD"
+     "addr": "holding:82:f32:ABCD",
+     "desc": "4# 逆变器今日电量",
+     "unit": "kWh"
     },
     {
      "name": "inv4_vdc",
      "data_type": "float",
-     "addr": "holding:84:f32:ABCD"
+     "addr": "holding:84:f32:ABCD",
+     "desc": "4# 逆变器直流电压",
+     "unit": "V"
     },
     {
      "name": "inv4_idc",
      "data_type": "float",
-     "addr": "holding:86:f32:ABCD"
+     "addr": "holding:86:f32:ABCD",
+     "desc": "4# 逆变器直流电流",
+     "unit": "A"
     },
     {
      "name": "inv4_vac",
      "data_type": "float",
-     "addr": "holding:88:f32:ABCD"
+     "addr": "holding:88:f32:ABCD",
+     "desc": "4# 逆变器交流电压",
+     "unit": "V"
     },
     {
      "name": "inv4_temp",
      "data_type": "float",
-     "addr": "holding:90:f32:ABCD"
+     "addr": "holding:90:f32:ABCD",
+     "desc": "4# 逆变器温度",
+     "unit": "°C"
     },
     {
      "name": "inv4_load_status",
      "data_type": "uint16",
-     "addr": "holding:92:u16"
+     "addr": "holding:92:u16",
+     "desc": "4# 逆变器运行"
     },
     {
      "name": "inv4_fault",
      "data_type": "uint16",
-     "addr": "holding:93:u16"
+     "addr": "holding:93:u16",
+     "desc": "4# 逆变器故障"
     },
     {
      "name": "inv5_kw",
      "data_type": "float",
-     "addr": "holding:94:f32:ABCD"
+     "addr": "holding:94:f32:ABCD",
+     "desc": "5# 逆变器 AC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv5_dc_kw",
      "data_type": "float",
-     "addr": "holding:96:f32:ABCD"
+     "addr": "holding:96:f32:ABCD",
+     "desc": "5# 逆变器 DC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv5_energy_today",
      "data_type": "float",
-     "addr": "holding:98:f32:ABCD"
+     "addr": "holding:98:f32:ABCD",
+     "desc": "5# 逆变器今日电量",
+     "unit": "kWh"
     },
     {
      "name": "inv5_vdc",
      "data_type": "float",
-     "addr": "holding:100:f32:ABCD"
+     "addr": "holding:100:f32:ABCD",
+     "desc": "5# 逆变器直流电压",
+     "unit": "V"
     },
     {
      "name": "inv5_idc",
      "data_type": "float",
-     "addr": "holding:102:f32:ABCD"
+     "addr": "holding:102:f32:ABCD",
+     "desc": "5# 逆变器直流电流",
+     "unit": "A"
     },
     {
      "name": "inv5_vac",
      "data_type": "float",
-     "addr": "holding:104:f32:ABCD"
+     "addr": "holding:104:f32:ABCD",
+     "desc": "5# 逆变器交流电压",
+     "unit": "V"
     },
     {
      "name": "inv5_temp",
      "data_type": "float",
-     "addr": "holding:106:f32:ABCD"
+     "addr": "holding:106:f32:ABCD",
+     "desc": "5# 逆变器温度",
+     "unit": "°C"
     },
     {
      "name": "inv5_load_status",
      "data_type": "uint16",
-     "addr": "holding:108:u16"
+     "addr": "holding:108:u16",
+     "desc": "5# 逆变器运行"
     },
     {
      "name": "inv5_fault",
      "data_type": "uint16",
-     "addr": "holding:109:u16"
+     "addr": "holding:109:u16",
+     "desc": "5# 逆变器故障"
     },
     {
      "name": "inv6_kw",
      "data_type": "float",
-     "addr": "holding:110:f32:ABCD"
+     "addr": "holding:110:f32:ABCD",
+     "desc": "6# 逆变器 AC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv6_dc_kw",
      "data_type": "float",
-     "addr": "holding:112:f32:ABCD"
+     "addr": "holding:112:f32:ABCD",
+     "desc": "6# 逆变器 DC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv6_energy_today",
      "data_type": "float",
-     "addr": "holding:114:f32:ABCD"
+     "addr": "holding:114:f32:ABCD",
+     "desc": "6# 逆变器今日电量",
+     "unit": "kWh"
     },
     {
      "name": "inv6_vdc",
      "data_type": "float",
-     "addr": "holding:116:f32:ABCD"
+     "addr": "holding:116:f32:ABCD",
+     "desc": "6# 逆变器直流电压",
+     "unit": "V"
     },
     {
      "name": "inv6_idc",
      "data_type": "float",
-     "addr": "holding:118:f32:ABCD"
+     "addr": "holding:118:f32:ABCD",
+     "desc": "6# 逆变器直流电流",
+     "unit": "A"
     },
     {
      "name": "inv6_vac",
      "data_type": "float",
-     "addr": "holding:120:f32:ABCD"
+     "addr": "holding:120:f32:ABCD",
+     "desc": "6# 逆变器交流电压",
+     "unit": "V"
     },
     {
      "name": "inv6_temp",
      "data_type": "float",
-     "addr": "holding:122:f32:ABCD"
+     "addr": "holding:122:f32:ABCD",
+     "desc": "6# 逆变器温度",
+     "unit": "°C"
     },
     {
      "name": "inv6_load_status",
      "data_type": "uint16",
-     "addr": "holding:124:u16"
+     "addr": "holding:124:u16",
+     "desc": "6# 逆变器运行"
     },
     {
      "name": "inv6_fault",
      "data_type": "uint16",
-     "addr": "holding:125:u16"
+     "addr": "holding:125:u16",
+     "desc": "6# 逆变器故障"
     },
     {
      "name": "inv7_kw",
      "data_type": "float",
-     "addr": "holding:126:f32:ABCD"
+     "addr": "holding:126:f32:ABCD",
+     "desc": "7# 逆变器 AC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv7_dc_kw",
      "data_type": "float",
-     "addr": "holding:128:f32:ABCD"
+     "addr": "holding:128:f32:ABCD",
+     "desc": "7# 逆变器 DC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv7_energy_today",
      "data_type": "float",
-     "addr": "holding:130:f32:ABCD"
+     "addr": "holding:130:f32:ABCD",
+     "desc": "7# 逆变器今日电量",
+     "unit": "kWh"
     },
     {
      "name": "inv7_vdc",
      "data_type": "float",
-     "addr": "holding:132:f32:ABCD"
+     "addr": "holding:132:f32:ABCD",
+     "desc": "7# 逆变器直流电压",
+     "unit": "V"
     },
     {
      "name": "inv7_idc",
      "data_type": "float",
-     "addr": "holding:134:f32:ABCD"
+     "addr": "holding:134:f32:ABCD",
+     "desc": "7# 逆变器直流电流",
+     "unit": "A"
     },
     {
      "name": "inv7_vac",
      "data_type": "float",
-     "addr": "holding:136:f32:ABCD"
+     "addr": "holding:136:f32:ABCD",
+     "desc": "7# 逆变器交流电压",
+     "unit": "V"
     },
     {
      "name": "inv7_temp",
      "data_type": "float",
-     "addr": "holding:138:f32:ABCD"
+     "addr": "holding:138:f32:ABCD",
+     "desc": "7# 逆变器温度",
+     "unit": "°C"
     },
     {
      "name": "inv7_load_status",
      "data_type": "uint16",
-     "addr": "holding:140:u16"
+     "addr": "holding:140:u16",
+     "desc": "7# 逆变器运行"
     },
     {
      "name": "inv7_fault",
      "data_type": "uint16",
-     "addr": "holding:141:u16"
+     "addr": "holding:141:u16",
+     "desc": "7# 逆变器故障"
     },
     {
      "name": "inv8_kw",
      "data_type": "float",
-     "addr": "holding:142:f32:ABCD"
+     "addr": "holding:142:f32:ABCD",
+     "desc": "8# 逆变器 AC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv8_dc_kw",
      "data_type": "float",
-     "addr": "holding:144:f32:ABCD"
+     "addr": "holding:144:f32:ABCD",
+     "desc": "8# 逆变器 DC 功率",
+     "unit": "kW"
     },
     {
      "name": "inv8_energy_today",
      "data_type": "float",
-     "addr": "holding:146:f32:ABCD"
+     "addr": "holding:146:f32:ABCD",
+     "desc": "8# 逆变器今日电量",
+     "unit": "kWh"
     },
     {
      "name": "inv8_vdc",
      "data_type": "float",
-     "addr": "holding:148:f32:ABCD"
+     "addr": "holding:148:f32:ABCD",
+     "desc": "8# 逆变器直流电压",
+     "unit": "V"
     },
     {
      "name": "inv8_idc",
      "data_type": "float",
-     "addr": "holding:150:f32:ABCD"
+     "addr": "holding:150:f32:ABCD",
+     "desc": "8# 逆变器直流电流",
+     "unit": "A"
     },
     {
      "name": "inv8_vac",
      "data_type": "float",
-     "addr": "holding:152:f32:ABCD"
+     "addr": "holding:152:f32:ABCD",
+     "desc": "8# 逆变器交流电压",
+     "unit": "V"
     },
     {
      "name": "inv8_temp",
      "data_type": "float",
-     "addr": "holding:154:f32:ABCD"
+     "addr": "holding:154:f32:ABCD",
+     "desc": "8# 逆变器温度",
+     "unit": "°C"
     },
     {
      "name": "inv8_load_status",
      "data_type": "uint16",
-     "addr": "holding:156:u16"
+     "addr": "holding:156:u16",
+     "desc": "8# 逆变器运行"
     },
     {
      "name": "inv8_fault",
      "data_type": "uint16",
-     "addr": "holding:157:u16"
+     "addr": "holding:157:u16",
+     "desc": "8# 逆变器故障"
     },
     {
      "name": "soc",
      "data_type": "float",
-     "addr": "holding:158:f32:ABCD"
+     "addr": "holding:158:f32:ABCD",
+     "desc": "储能 SOC",
+     "unit": "%"
     },
     {
      "name": "battery_power_w",
      "data_type": "float",
-     "addr": "holding:160:f32:ABCD"
+     "addr": "holding:160:f32:ABCD",
+     "desc": "电池功率（+充电/−放电）",
+     "unit": "W"
     },
     {
      "name": "battery_v",
      "data_type": "float",
-     "addr": "holding:162:f32:ABCD"
+     "addr": "holding:162:f32:ABCD",
+     "desc": "电池电压",
+     "unit": "V"
     },
     {
      "name": "battery_i",
      "data_type": "float",
-     "addr": "holding:164:f32:ABCD"
+     "addr": "holding:164:f32:ABCD",
+     "desc": "电池电流（+充电）",
+     "unit": "A"
     },
     {
      "name": "bms_temp",
      "data_type": "float",
-     "addr": "holding:166:f32:ABCD"
+     "addr": "holding:166:f32:ABCD",
+     "desc": "BMS 温度",
+     "unit": "°C"
     },
     {
      "name": "soh",
      "data_type": "float",
-     "addr": "holding:168:f32:ABCD"
+     "addr": "holding:168:f32:ABCD",
+     "desc": "电池 SoH",
+     "unit": "%"
     },
     {
      "name": "bat_state",
      "data_type": "uint16",
-     "addr": "holding:170:u16"
+     "addr": "holding:170:u16",
+     "desc": "电池状态（0 空闲/1 充电/2 放电）"
     },
     {
      "name": "out_p1",
      "data_type": "float",
-     "addr": "holding:171:f32:ABCD"
+     "addr": "holding:171:f32:ABCD",
+     "desc": "AC 输出 L1",
+     "unit": "W"
     },
     {
      "name": "out_p2",
      "data_type": "float",
-     "addr": "holding:173:f32:ABCD"
+     "addr": "holding:173:f32:ABCD",
+     "desc": "AC 输出 L2",
+     "unit": "W"
     },
     {
      "name": "out_p3",
      "data_type": "float",
-     "addr": "holding:175:f32:ABCD"
+     "addr": "holding:175:f32:ABCD",
+     "desc": "AC 输出 L3",
+     "unit": "W"
     },
     {
      "name": "vebus_state",
      "data_type": "uint16",
-     "addr": "holding:177:u16"
+     "addr": "holding:177:u16",
+     "desc": "VE.Bus 状态"
     },
     {
      "name": "active_in",
      "data_type": "uint16",
-     "addr": "holding:178:u16"
+     "addr": "holding:178:u16",
+     "desc": "当前输入（0 市电/240 断开）"
     },
     {
      "name": "ess_online",
      "data_type": "uint16",
-     "addr": "holding:179:u16"
+     "addr": "holding:179:u16",
+     "desc": "储能系统在线"
     }
    ]
   },
@@ -648,7 +837,9 @@
     {
      "name": "m_v",
      "data_type": "float",
-     "addr": "1:1:nc"
+     "addr": "1:1:nc",
+     "desc": "PLN 电压",
+     "unit": "V"
     },
     {
      "name": "m_hz",
@@ -658,7 +849,8 @@
     {
      "name": "m_ok",
      "data_type": "uint16",
-     "addr": "1:3:nc"
+     "addr": "1:3:nc",
+     "desc": "配电变压器"
     },
     {
      "name": "qm",
@@ -673,7 +865,8 @@
     {
      "name": "load_a_kw",
      "data_type": "float",
-     "addr": "1:6:nc"
+     "addr": "1:6:nc",
+     "desc": "A 楼负荷"
     },
     {
      "name": "g1_auto",
@@ -688,7 +881,8 @@
     {
      "name": "g1_v",
      "data_type": "float",
-     "addr": "1:9:nc"
+     "addr": "1:9:nc",
+     "unit": "V"
     },
     {
      "name": "g1_hz",
@@ -698,7 +892,8 @@
     {
      "name": "g1_kw",
      "data_type": "float",
-     "addr": "1:11:nc"
+     "addr": "1:11:nc",
+     "desc": "GEN-01 过载"
     },
     {
      "name": "g1_rpm",
@@ -713,17 +908,20 @@
     {
      "name": "g1_ct",
      "data_type": "float",
-     "addr": "1:14:nc"
+     "addr": "1:14:nc",
+     "desc": "GEN-01 水温高"
     },
     {
      "name": "g1_fuel",
      "data_type": "float",
-     "addr": "1:15:nc"
+     "addr": "1:15:nc",
+     "desc": "GEN-01 燃油低"
     },
     {
      "name": "g1_batt",
      "data_type": "float",
-     "addr": "1:16:nc"
+     "addr": "1:16:nc",
+     "desc": "GEN-01 电池电压低"
     },
     {
      "name": "g1_hours",
@@ -738,17 +936,21 @@
     {
      "name": "bus_hz",
      "data_type": "float",
-     "addr": "1:19:nc"
+     "addr": "1:19:nc",
+     "desc": "同期母线频率"
     },
     {
      "name": "load_b_kw",
      "data_type": "float",
-     "addr": "1:20:nc"
+     "addr": "1:20:nc",
+     "desc": "B 楼负荷",
+     "unit": "kW"
     },
     {
      "name": "g2_run",
      "data_type": "uint16",
-     "addr": "1:21:nc"
+     "addr": "1:21:nc",
+     "desc": "同期母线 400 V"
     },
     {
      "name": "g2_brk",
@@ -768,7 +970,9 @@
     {
      "name": "g2_kw",
      "data_type": "float",
-     "addr": "1:25:nc"
+     "addr": "1:25:nc",
+     "desc": "GEN-02 过载",
+     "unit": "kW"
     },
     {
      "name": "g2_share",
@@ -788,12 +992,14 @@
     {
      "name": "g2_ct",
      "data_type": "float",
-     "addr": "1:29:nc"
+     "addr": "1:29:nc",
+     "desc": "GEN-02 水温高"
     },
     {
      "name": "g2_fuel",
      "data_type": "float",
-     "addr": "1:30:nc"
+     "addr": "1:30:nc",
+     "desc": "GEN-02 燃油低"
     },
     {
      "name": "g2_batt",
@@ -828,7 +1034,8 @@
     {
      "name": "g3_kw",
      "data_type": "float",
-     "addr": "1:37:nc"
+     "addr": "1:37:nc",
+     "unit": "kW"
     },
     {
      "name": "g3_share",
@@ -848,17 +1055,20 @@
     {
      "name": "g3_ct",
      "data_type": "float",
-     "addr": "1:41:nc"
+     "addr": "1:41:nc",
+     "desc": "GEN-03 水温高"
     },
     {
      "name": "g3_fuel",
      "data_type": "float",
-     "addr": "1:42:nc"
+     "addr": "1:42:nc",
+     "desc": "GEN-03 燃油低"
     },
     {
      "name": "g3_batt",
      "data_type": "float",
-     "addr": "1:43:nc"
+     "addr": "1:43:nc",
+     "desc": "GEN-03 电池电压低"
     },
     {
      "name": "g3_hours",
@@ -873,7 +1083,8 @@
     {
      "name": "sync_phase",
      "data_type": "float",
-     "addr": "1:46:nc"
+     "addr": "1:46:nc",
+     "desc": "GEN-03 同步表"
     },
     {
      "name": "sync_dv",
@@ -888,17 +1099,20 @@
     {
      "name": "in_v1",
      "data_type": "float",
-     "addr": "holding:0:f32:ABCD"
+     "addr": "holding:0:f32:ABCD",
+     "desc": "配电变压器"
     },
     {
      "name": "in_v2",
      "data_type": "float",
-     "addr": "holding:2:f32:ABCD"
+     "addr": "holding:2:f32:ABCD",
+     "desc": "L2-N 电压高"
     },
     {
      "name": "in_v3",
      "data_type": "float",
-     "addr": "holding:4:f32:ABCD"
+     "addr": "holding:4:f32:ABCD",
+     "desc": "L3-N 电压高"
     },
     {
      "name": "in_i1",
@@ -918,7 +1132,8 @@
     {
      "name": "in_kw",
      "data_type": "float",
-     "addr": "holding:12:f32:ABCD"
+     "addr": "holding:12:f32:ABCD",
+     "desc": "进线有功"
     },
     {
      "name": "in_kvar",
@@ -928,7 +1143,8 @@
     {
      "name": "in_pf",
      "data_type": "float",
-     "addr": "holding:16:f32:ABCD"
+     "addr": "holding:16:f32:ABCD",
+     "desc": "进线功率因数"
     },
     {
      "name": "in_hz",
@@ -938,12 +1154,14 @@
     {
      "name": "in_thdv",
      "data_type": "float",
-     "addr": "holding:20:f32:ABCD"
+     "addr": "holding:20:f32:ABCD",
+     "desc": "进线 THD-V 高"
     },
     {
      "name": "in_thdi",
      "data_type": "float",
-     "addr": "holding:22:f32:ABCD"
+     "addr": "holding:22:f32:ABCD",
+     "desc": "进线 THD-I 高"
     },
     {
      "name": "in_kwh",
@@ -953,12 +1171,15 @@
     {
      "name": "in_dmd",
      "data_type": "float",
-     "addr": "holding:26:f32:ABCD"
+     "addr": "holding:26:f32:ABCD",
+     "desc": "需量 15 min",
+     "unit": "kW"
     },
     {
      "name": "f1_kw",
      "data_type": "float",
-     "addr": "holding:28:f32:ABCD"
+     "addr": "holding:28:f32:ABCD",
+     "unit": "kW"
     },
     {
      "name": "f1_kwh",
@@ -983,7 +1204,8 @@
     {
      "name": "f2_kw",
      "data_type": "float",
-     "addr": "holding:38:f32:ABCD"
+     "addr": "holding:38:f32:ABCD",
+     "unit": "kW"
     },
     {
      "name": "f2_kwh",
@@ -1008,7 +1230,8 @@
     {
      "name": "f3_kw",
      "data_type": "float",
-     "addr": "holding:48:f32:ABCD"
+     "addr": "holding:48:f32:ABCD",
+     "unit": "kW"
     },
     {
      "name": "f3_kwh",
@@ -1028,7 +1251,9 @@
     {
      "name": "f3_thdi",
      "data_type": "float",
-     "addr": "holding:56:f32:ABCD"
+     "addr": "holding:56:f32:ABCD",
+     "desc": "F3 THD-I 高",
+     "unit": "%"
     },
     {
      "name": "f4_kw",
@@ -1083,7 +1308,8 @@
     {
      "name": "pdu1_i",
      "data_type": "float",
-     "addr": "holding:78:f32:ABCD"
+     "addr": "holding:78:f32:ABCD",
+     "desc": "A01 入口电流"
     },
     {
      "name": "pdu1_kw",
@@ -1103,7 +1329,8 @@
     {
      "name": "pdu1_temp",
      "data_type": "float",
-     "addr": "holding:86:f32:ABCD"
+     "addr": "holding:86:f32:ABCD",
+     "desc": "A01 入口温度高"
     },
     {
      "name": "pdu1_rh",
@@ -1113,7 +1340,8 @@
     {
      "name": "pdu2_i",
      "data_type": "float",
-     "addr": "holding:90:f32:ABCD"
+     "addr": "holding:90:f32:ABCD",
+     "desc": "A02 入口电流"
     },
     {
      "name": "pdu2_kw",
@@ -1133,7 +1361,8 @@
     {
      "name": "pdu2_temp",
      "data_type": "float",
-     "addr": "holding:98:f32:ABCD"
+     "addr": "holding:98:f32:ABCD",
+     "desc": "A02 入口温度高"
     },
     {
      "name": "pdu2_rh",
@@ -1143,7 +1372,8 @@
     {
      "name": "it_kw",
      "data_type": "float",
-     "addr": "holding:102:f32:ABCD"
+     "addr": "holding:102:f32:ABCD",
+     "desc": "IT 负载"
     },
     {
      "name": "pue",
@@ -1158,17 +1388,21 @@
     {
      "name": "lvl",
      "data_type": "float",
-     "addr": "2:1:nc"
+     "addr": "2:1:nc",
+     "desc": "吸水池液位"
     },
     {
      "name": "ps",
      "data_type": "float",
-     "addr": "2:2:nc"
+     "addr": "2:2:nc",
+     "desc": "PT-01 吸入压力"
     },
     {
      "name": "pd",
      "data_type": "float",
-     "addr": "2:3:nc"
+     "addr": "2:3:nc",
+     "desc": "出口压力",
+     "unit": "bar"
     },
     {
      "name": "sp",
@@ -1178,17 +1412,22 @@
     {
      "name": "flow",
      "data_type": "float",
-     "addr": "2:5:nc"
+     "addr": "2:5:nc",
+     "desc": "流量",
+     "unit": "m³/h"
     },
     {
      "name": "kw",
      "data_type": "float",
-     "addr": "2:6:nc"
+     "addr": "2:6:nc",
+     "desc": "有功功率",
+     "unit": "kW"
     },
     {
      "name": "sec",
      "data_type": "float",
-     "addr": "2:7:nc"
+     "addr": "2:7:nc",
+     "desc": "单位能耗"
     },
     {
      "name": "p1_run",
@@ -1198,12 +1437,14 @@
     {
      "name": "p1_fault",
      "data_type": "uint16",
-     "addr": "2:9:nc"
+     "addr": "2:9:nc",
+     "desc": "P-01 跳闸"
     },
     {
      "name": "p1_hz",
      "data_type": "float",
-     "addr": "2:10:nc"
+     "addr": "2:10:nc",
+     "unit": "Hz"
     },
     {
      "name": "p1_rpm",
@@ -1213,7 +1454,8 @@
     {
      "name": "p1_amp",
      "data_type": "float",
-     "addr": "2:12:nc"
+     "addr": "2:12:nc",
+     "desc": "P-01 电流高"
     },
     {
      "name": "p1_kw",
@@ -1223,7 +1465,8 @@
     {
      "name": "p1_temp",
      "data_type": "float",
-     "addr": "2:14:nc"
+     "addr": "2:14:nc",
+     "desc": "P-01 散热器高温"
     },
     {
      "name": "p1_dc",
@@ -1243,12 +1486,14 @@
     {
      "name": "p2_fault",
      "data_type": "uint16",
-     "addr": "2:18:nc"
+     "addr": "2:18:nc",
+     "desc": "P-02 跳闸"
     },
     {
      "name": "p2_hz",
      "data_type": "float",
-     "addr": "2:19:nc"
+     "addr": "2:19:nc",
+     "unit": "Hz"
     },
     {
      "name": "p2_rpm",
@@ -1258,7 +1503,8 @@
     {
      "name": "p2_amp",
      "data_type": "float",
-     "addr": "2:21:nc"
+     "addr": "2:21:nc",
+     "desc": "P-02 电流高"
     },
     {
      "name": "p2_kw",
@@ -1288,12 +1534,14 @@
     {
      "name": "p3_fault",
      "data_type": "uint16",
-     "addr": "2:27:nc"
+     "addr": "2:27:nc",
+     "desc": "P-03 跳闸"
     },
     {
      "name": "p3_hz",
      "data_type": "float",
-     "addr": "2:28:nc"
+     "addr": "2:28:nc",
+     "unit": "Hz"
     },
     {
      "name": "p3_rpm",
@@ -1303,7 +1551,8 @@
     {
      "name": "p3_amp",
      "data_type": "float",
-     "addr": "2:30:nc"
+     "addr": "2:30:nc",
+     "desc": "P-03 电流高"
     },
     {
      "name": "p3_kw",
@@ -1313,7 +1562,8 @@
     {
      "name": "p3_temp",
      "data_type": "float",
-     "addr": "2:32:nc"
+     "addr": "2:32:nc",
+     "desc": "P-03 散热器高温"
     },
     {
      "name": "p3_dc",
@@ -1333,7 +1583,8 @@
     {
      "name": "p4_fault",
      "data_type": "uint16",
-     "addr": "2:36:nc"
+     "addr": "2:36:nc",
+     "desc": "P-04 跳闸"
     },
     {
      "name": "p4_hz",
@@ -1348,7 +1599,8 @@
     {
      "name": "p4_amp",
      "data_type": "float",
-     "addr": "2:39:nc"
+     "addr": "2:39:nc",
+     "desc": "P-04 电流高"
     },
     {
      "name": "p4_kw",
@@ -1383,7 +1635,8 @@
     {
      "name": "m1_fault",
      "data_type": "uint16",
-     "addr": "holding:1:u16"
+     "addr": "holding:1:u16",
+     "desc": "M1 灌装机故障"
     },
     {
      "name": "m1_code",
@@ -1393,7 +1646,8 @@
     {
      "name": "m1_speed",
      "data_type": "float",
-     "addr": "holding:4:f32:ABCD"
+     "addr": "holding:4:f32:ABCD",
+     "unit": "bpm"
     },
     {
      "name": "m1_cycle",
@@ -1413,7 +1667,8 @@
     {
      "name": "m1_oee",
      "data_type": "float",
-     "addr": "holding:12:f32:ABCD"
+     "addr": "holding:12:f32:ABCD",
+     "desc": "M1 OEE 偏低"
     },
     {
      "name": "m1_avail",
@@ -1438,22 +1693,26 @@
     {
      "name": "m1_bowl",
      "data_type": "float",
-     "addr": "holding:22:f32:ABCD"
+     "addr": "holding:22:f32:ABCD",
+     "desc": "M1 料斗液位低"
     },
     {
      "name": "m1_temp",
      "data_type": "float",
-     "addr": "holding:24:f32:ABCD"
+     "addr": "holding:24:f32:ABCD",
+     "desc": "M1 料液温度高"
     },
     {
      "name": "m2_run",
      "data_type": "uint16",
-     "addr": "holding:26:u16"
+     "addr": "holding:26:u16",
+     "desc": "皮带输送机"
     },
     {
      "name": "m2_fault",
      "data_type": "uint16",
-     "addr": "holding:27:u16"
+     "addr": "holding:27:u16",
+     "desc": "M2 旋盖机故障"
     },
     {
      "name": "m2_code",
@@ -1463,7 +1722,8 @@
     {
      "name": "m2_speed",
      "data_type": "float",
-     "addr": "holding:30:f32:ABCD"
+     "addr": "holding:30:f32:ABCD",
+     "unit": "bpm"
     },
     {
      "name": "m2_cycle",
@@ -1483,7 +1743,8 @@
     {
      "name": "m2_oee",
      "data_type": "float",
-     "addr": "holding:38:f32:ABCD"
+     "addr": "holding:38:f32:ABCD",
+     "desc": "M2 OEE 偏低"
     },
     {
      "name": "m2_avail",
@@ -1508,17 +1769,20 @@
     {
      "name": "m2_torque",
      "data_type": "float",
-     "addr": "holding:48:f32:ABCD"
+     "addr": "holding:48:f32:ABCD",
+     "desc": "M2 旋盖扭矩高"
     },
     {
      "name": "m3_run",
      "data_type": "uint16",
-     "addr": "holding:50:u16"
+     "addr": "holding:50:u16",
+     "desc": "皮带输送机"
     },
     {
      "name": "m3_fault",
      "data_type": "uint16",
-     "addr": "holding:51:u16"
+     "addr": "holding:51:u16",
+     "desc": "M3 贴标机故障"
     },
     {
      "name": "m3_code",
@@ -1528,7 +1792,8 @@
     {
      "name": "m3_speed",
      "data_type": "float",
-     "addr": "holding:54:f32:ABCD"
+     "addr": "holding:54:f32:ABCD",
+     "unit": "bpm"
     },
     {
      "name": "m3_cycle",
@@ -1548,7 +1813,8 @@
     {
      "name": "m3_oee",
      "data_type": "float",
-     "addr": "holding:62:f32:ABCD"
+     "addr": "holding:62:f32:ABCD",
+     "desc": "M3 OEE 偏低"
     },
     {
      "name": "m3_avail",
@@ -1573,7 +1839,8 @@
     {
      "name": "m3_stock",
      "data_type": "float",
-     "addr": "holding:72:f32:ABCD"
+     "addr": "holding:72:f32:ABCD",
+     "desc": "M3 标签余量低"
     },
     {
      "name": "m4_run",
@@ -1583,7 +1850,8 @@
     {
      "name": "m4_fault",
      "data_type": "uint16",
-     "addr": "holding:75:u16"
+     "addr": "holding:75:u16",
+     "desc": "M4 装箱机故障"
     },
     {
      "name": "m4_code",
@@ -1613,7 +1881,8 @@
     {
      "name": "m4_oee",
      "data_type": "float",
-     "addr": "holding:86:f32:ABCD"
+     "addr": "holding:86:f32:ABCD",
+     "desc": "M4 OEE 偏低"
     },
     {
      "name": "m4_avail",
@@ -1638,12 +1907,14 @@
     {
      "name": "g120_run",
      "data_type": "uint16",
-     "addr": "holding:96:u16"
+     "addr": "holding:96:u16",
+     "desc": "皮带输送机"
     },
     {
      "name": "g120_fault",
      "data_type": "uint16",
-     "addr": "holding:97:u16"
+     "addr": "holding:97:u16",
+     "desc": "G120 输送机故障"
     },
     {
      "name": "g120_hz",
@@ -1658,7 +1929,8 @@
     {
      "name": "g120_amp",
      "data_type": "float",
-     "addr": "holding:102:f32:ABCD"
+     "addr": "holding:102:f32:ABCD",
+     "desc": "G120 电流高"
     },
     {
      "name": "g120_torque",
@@ -1673,22 +1945,27 @@
     {
      "name": "line_oee",
      "data_type": "float",
-     "addr": "holding:108:f32:ABCD"
+     "addr": "holding:108:f32:ABCD",
+     "desc": "线 OEE"
     },
     {
      "name": "line_output",
      "data_type": "float",
-     "addr": "holding:110:f32:ABCD"
+     "addr": "holding:110:f32:ABCD",
+     "desc": "本班产出"
     },
     {
      "name": "line_plan",
      "data_type": "float",
-     "addr": "holding:112:f32:ABCD"
+     "addr": "holding:112:f32:ABCD",
+     "desc": "班次计划"
     },
     {
      "name": "line_rate",
      "data_type": "float",
-     "addr": "holding:114:f32:ABCD"
+     "addr": "holding:114:f32:ABCD",
+     "desc": "产出速率",
+     "unit": "bpm"
     },
     {
      "name": "dt_jam",
@@ -1718,12 +1995,14 @@
     {
      "name": "intake_flow",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/intake_flow"
+     "addr": "ns=2;s=Devices/wtp/intake_flow",
+     "desc": "进水流量"
     },
     {
      "name": "raw_tank_level",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/raw_tank_level"
+     "addr": "ns=2;s=Devices/wtp/raw_tank_level",
+     "desc": "原水池液位高"
     },
     {
      "name": "p101a_run",
@@ -1738,7 +2017,8 @@
     {
      "name": "p101b_fault",
      "data_type": "uint16",
-     "addr": "ns=2;s=Devices/wtp/p101b_fault"
+     "addr": "ns=2;s=Devices/wtp/p101b_fault",
+     "desc": "P-101B 跳闸"
     },
     {
      "name": "xv101_open",
@@ -1748,7 +2028,8 @@
     {
      "name": "raw_turbidity",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/raw_turbidity"
+     "addr": "ns=2;s=Devices/wtp/raw_turbidity",
+     "desc": "浊度 AT-102"
     },
     {
      "name": "raw_ph",
@@ -1763,7 +2044,8 @@
     {
      "name": "coag_pump_run",
      "data_type": "uint16",
-     "addr": "ns=2;s=Devices/wtp/coag_pump_run"
+     "addr": "ns=2;s=Devices/wtp/coag_pump_run",
+     "desc": "计量泵"
     },
     {
      "name": "coag_tank_level",
@@ -1773,7 +2055,8 @@
     {
      "name": "flash_mixer_run",
      "data_type": "uint16",
-     "addr": "ns=2;s=Devices/wtp/flash_mixer_run"
+     "addr": "ns=2;s=Devices/wtp/flash_mixer_run",
+     "desc": "搅拌器"
     },
     {
      "name": "floc_speed",
@@ -1783,7 +2066,8 @@
     {
      "name": "clarifier_turbidity",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/clarifier_turbidity"
+     "addr": "ns=2;s=Devices/wtp/clarifier_turbidity",
+     "desc": "澄清出水浊度"
     },
     {
      "name": "sludge_pump_run",
@@ -1793,17 +2077,20 @@
     {
      "name": "filter1_headloss",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/filter1_headloss"
+     "addr": "ns=2;s=Devices/wtp/filter1_headloss",
+     "desc": "重力滤池"
     },
     {
      "name": "filter2_headloss",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/filter2_headloss"
+     "addr": "ns=2;s=Devices/wtp/filter2_headloss",
+     "desc": "重力滤池"
     },
     {
      "name": "filter3_headloss",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/filter3_headloss"
+     "addr": "ns=2;s=Devices/wtp/filter3_headloss",
+     "desc": "重力滤池"
     },
     {
      "name": "filter1_turbidity",
@@ -1823,17 +2110,20 @@
     {
      "name": "filter1_backwash",
      "data_type": "uint16",
-     "addr": "ns=2;s=Devices/wtp/filter1_backwash"
+     "addr": "ns=2;s=Devices/wtp/filter1_backwash",
+     "desc": "重力滤池"
     },
     {
      "name": "filter2_backwash",
      "data_type": "uint16",
-     "addr": "ns=2;s=Devices/wtp/filter2_backwash"
+     "addr": "ns=2;s=Devices/wtp/filter2_backwash",
+     "desc": "重力滤池"
     },
     {
      "name": "filter3_backwash",
      "data_type": "uint16",
-     "addr": "ns=2;s=Devices/wtp/filter3_backwash"
+     "addr": "ns=2;s=Devices/wtp/filter3_backwash",
+     "desc": "重力滤池"
     },
     {
      "name": "backwash_pump_run",
@@ -1843,17 +2133,20 @@
     {
      "name": "air_blower_run",
      "data_type": "uint16",
-     "addr": "ns=2;s=Devices/wtp/air_blower_run"
+     "addr": "ns=2;s=Devices/wtp/air_blower_run",
+     "desc": "罗茨鼓风机"
     },
     {
      "name": "filtered_flow",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/filtered_flow"
+     "addr": "ns=2;s=Devices/wtp/filtered_flow",
+     "desc": "滤后流量"
     },
     {
      "name": "fcv201_pos",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/fcv201_pos"
+     "addr": "ns=2;s=Devices/wtp/fcv201_pos",
+     "desc": "滤后阀开度"
     },
     {
      "name": "cl2_dose",
@@ -1863,27 +2156,32 @@
     {
      "name": "cl2_pump_run",
      "data_type": "uint16",
-     "addr": "ns=2;s=Devices/wtp/cl2_pump_run"
+     "addr": "ns=2;s=Devices/wtp/cl2_pump_run",
+     "desc": "计量泵"
     },
     {
      "name": "clearwell_level",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/clearwell_level"
+     "addr": "ns=2;s=Devices/wtp/clearwell_level",
+     "desc": "清水池液位高"
     },
     {
      "name": "chlorine_residual",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/chlorine_residual"
+     "addr": "ns=2;s=Devices/wtp/chlorine_residual",
+     "desc": "余氯低"
     },
     {
      "name": "treated_ph",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/treated_ph"
+     "addr": "ns=2;s=Devices/wtp/treated_ph",
+     "desc": "出水 pH"
     },
     {
      "name": "treated_turbidity",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/treated_turbidity"
+     "addr": "ns=2;s=Devices/wtp/treated_turbidity",
+     "desc": "出水浊度"
     },
     {
      "name": "p301a_run",
@@ -1903,37 +2201,44 @@
     {
      "name": "p301a_speed",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/p301a_speed"
+     "addr": "ns=2;s=Devices/wtp/p301a_speed",
+     "desc": "P-501A 变频速度"
     },
     {
      "name": "distribution_pressure",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/distribution_pressure"
+     "addr": "ns=2;s=Devices/wtp/distribution_pressure",
+     "desc": "输配压力"
     },
     {
      "name": "output_flow",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/output_flow"
+     "addr": "ns=2;s=Devices/wtp/output_flow",
+     "desc": "流量计"
     },
     {
      "name": "power_kw",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/power_kw"
+     "addr": "ns=2;s=Devices/wtp/power_kw",
+     "desc": "全厂功率"
     },
     {
      "name": "energy_kwh",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/energy_kwh"
+     "addr": "ns=2;s=Devices/wtp/energy_kwh",
+     "desc": "累计电能"
     },
     {
      "name": "bus_voltage",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/bus_voltage"
+     "addr": "ns=2;s=Devices/wtp/bus_voltage",
+     "desc": "母线电压"
     },
     {
      "name": "power_factor",
      "data_type": "float",
-     "addr": "ns=2;s=Devices/wtp/power_factor"
+     "addr": "ns=2;s=Devices/wtp/power_factor",
+     "desc": "功率因数"
     },
     {
      "name": "flash_mix_level",
@@ -1943,7 +2248,8 @@
     {
      "name": "clarifier_rake_run",
      "data_type": "uint16",
-     "addr": "ns=2;s=Devices/wtp/clarifier_rake_run"
+     "addr": "ns=2;s=Devices/wtp/clarifier_rake_run",
+     "desc": "澄清池"
     },
     {
      "name": "cl2_dose_sp",

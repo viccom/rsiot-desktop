@@ -1,0 +1,1788 @@
+{
+ "genset_model": {
+  "bus_hz": {
+   "dec": 2,
+   "label": "同期母线频率",
+   "srcs": [
+    "pmField()@genset_model",
+    "screens"
+   ]
+  },
+  "g1_auto": {
+   "srcs": [
+    "pmField()@genset_model"
+   ]
+  },
+  "g1_batt": {
+   "label": "GEN-01 电池电压低",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "g1_ct": {
+   "label": "GEN-01 水温高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "g1_fuel": {
+   "label": "GEN-01 燃油低",
+   "srcs": [
+    "pmField()@genset_model",
+    "screens"
+   ]
+  },
+  "g1_kw": {
+   "label": "GEN-01 过载",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "g1_run": {
+   "srcs": [
+    "pmField()@genset_model"
+   ]
+  },
+  "g1_v": {
+   "srcs": [
+    "pmField()@genset_model"
+   ],
+   "unit": "V"
+  },
+  "g2_brk": {
+   "srcs": [
+    "pmField()@genset_model"
+   ]
+  },
+  "g2_ct": {
+   "label": "GEN-02 水温高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "g2_fuel": {
+   "label": "GEN-02 燃油低",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "g2_kw": {
+   "label": "GEN-02 过载",
+   "srcs": [
+    "pmField()@genset_model",
+    "screens"
+   ],
+   "unit": "kW"
+  },
+  "g2_run": {
+   "label": "同期母线 400 V",
+   "srcs": [
+    "pmField()@genset_model"
+   ]
+  },
+  "g3_batt": {
+   "label": "GEN-03 电池电压低",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "g3_brk": {
+   "srcs": [
+    "pmField()@genset_model"
+   ]
+  },
+  "g3_ct": {
+   "label": "GEN-03 水温高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "g3_fuel": {
+   "label": "GEN-03 燃油低",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "g3_kw": {
+   "srcs": [
+    "pmField()@genset_model"
+   ],
+   "unit": "kW"
+  },
+  "g3_run": {
+   "srcs": [
+    "pmField()@genset_model"
+   ]
+  },
+  "load_a_kw": {
+   "dec": 0,
+   "label": "A 楼负荷",
+   "srcs": [
+    "pmField()@genset_model",
+    "screens"
+   ]
+  },
+  "load_b_kw": {
+   "dec": 0,
+   "label": "B 楼负荷",
+   "srcs": [
+    "pmField()@genset_model",
+    "screens"
+   ],
+   "unit": "kW"
+  },
+  "m_ok": {
+   "label": "配电变压器",
+   "srcs": [
+    "pmField()@genset_model",
+    "screens"
+   ]
+  },
+  "m_v": {
+   "dec": 0,
+   "label": "PLN 电压",
+   "srcs": [
+    "pmField()@genset_model",
+    "screens"
+   ],
+   "unit": "V"
+  },
+  "qg1": {
+   "srcs": [
+    "pmField()@genset_model"
+   ]
+  },
+  "qm": {
+   "srcs": [
+    "pmField()@genset_model"
+   ]
+  },
+  "sync_dv": {
+   "srcs": [
+    "pmField()@genset_model"
+   ]
+  },
+  "sync_phase": {
+   "label": "GEN-03 同步表",
+   "srcs": [
+    "pmField()@genset_model",
+    "screens"
+   ]
+  },
+  "sync_slip": {
+   "srcs": [
+    "pmField()@genset_model"
+   ]
+  }
+ },
+ "meters_model": {
+  "f1_kw": {
+   "srcs": [
+    "pmField()@meters_model"
+   ],
+   "unit": "kW"
+  },
+  "f2_kw": {
+   "srcs": [
+    "pmField()@meters_model"
+   ],
+   "unit": "kW"
+  },
+  "f3_kw": {
+   "srcs": [
+    "pmField()@meters_model"
+   ],
+   "unit": "kW"
+  },
+  "f3_thdi": {
+   "label": "F3 THD-I 高",
+   "srcs": [
+    "pmField()@meters_model",
+    "screens"
+   ],
+   "unit": "%"
+  },
+  "in_dmd": {
+   "dec": 0,
+   "label": "需量 15 min",
+   "srcs": [
+    "pmField()@meters_model",
+    "screens"
+   ],
+   "unit": "kW"
+  },
+  "in_kw": {
+   "dec": 1,
+   "label": "进线有功",
+   "srcs": [
+    "pmField()@meters_model",
+    "screens"
+   ]
+  },
+  "in_pf": {
+   "dec": 3,
+   "label": "进线功率因数",
+   "srcs": [
+    "pmField()@meters_model",
+    "screens"
+   ]
+  },
+  "in_thdi": {
+   "label": "进线 THD-I 高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "in_thdv": {
+   "label": "进线 THD-V 高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "in_v1": {
+   "label": "配电变压器",
+   "srcs": [
+    "pmField()@meters_model",
+    "screens"
+   ]
+  },
+  "in_v2": {
+   "label": "L2-N 电压高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "in_v3": {
+   "label": "L3-N 电压高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "it_kw": {
+   "label": "IT 负载",
+   "srcs": [
+    "pmField()@meters_model",
+    "screens"
+   ]
+  },
+  "pdu1_i": {
+   "label": "A01 入口电流",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "pdu1_temp": {
+   "label": "A01 入口温度高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "pdu2_i": {
+   "label": "A02 入口电流",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "pdu2_temp": {
+   "label": "A02 入口温度高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "pue": {
+   "dec": 2,
+   "srcs": [
+    "pmField()@meters_model"
+   ]
+  }
+ },
+ "packaging_model": {
+  "g120_amp": {
+   "label": "G120 电流高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "g120_fault": {
+   "label": "G120 输送机故障",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "g120_run": {
+   "label": "皮带输送机",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "line_oee": {
+   "dec": 1,
+   "label": "线 OEE",
+   "srcs": [
+    "pmField()@packaging_model",
+    "screens"
+   ]
+  },
+  "line_output": {
+   "dec": 0,
+   "label": "本班产出",
+   "srcs": [
+    "pmField()@packaging_model",
+    "screens"
+   ]
+  },
+  "line_plan": {
+   "dec": 0,
+   "label": "班次计划",
+   "srcs": [
+    "pmField()@packaging_model",
+    "screens"
+   ]
+  },
+  "line_rate": {
+   "dec": 0,
+   "label": "产出速率",
+   "srcs": [
+    "pmField()@packaging_model",
+    "screens"
+   ],
+   "unit": "bpm"
+  },
+  "m1_bowl": {
+   "label": "M1 料斗液位低",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m1_fault": {
+   "label": "M1 灌装机故障",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m1_oee": {
+   "label": "M1 OEE 偏低",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m1_speed": {
+   "srcs": [
+    "pmField()@packaging_model"
+   ],
+   "unit": "bpm"
+  },
+  "m1_temp": {
+   "label": "M1 料液温度高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m2_fault": {
+   "label": "M2 旋盖机故障",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m2_oee": {
+   "label": "M2 OEE 偏低",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m2_run": {
+   "label": "皮带输送机",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m2_speed": {
+   "srcs": [
+    "pmField()@packaging_model"
+   ],
+   "unit": "bpm"
+  },
+  "m2_torque": {
+   "label": "M2 旋盖扭矩高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m3_fault": {
+   "label": "M3 贴标机故障",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m3_oee": {
+   "label": "M3 OEE 偏低",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m3_run": {
+   "label": "皮带输送机",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m3_speed": {
+   "srcs": [
+    "pmField()@packaging_model"
+   ],
+   "unit": "bpm"
+  },
+  "m3_stock": {
+   "label": "M3 标签余量低",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m4_fault": {
+   "label": "M4 装箱机故障",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "m4_oee": {
+   "label": "M4 OEE 偏低",
+   "srcs": [
+    "screens"
+   ]
+  }
+ },
+ "plant_demo": {
+  "clear_level": {
+   "label": "TK-102 液位",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "dose_speed": {
+   "label": "计量泵",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "filter_dp": {
+   "label": "过滤压差",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "pump_mode": {
+   "label": "P-101 模式",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "pump_run": {
+   "label": "P-101 泵状态",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "supply_demand": {
+   "label": "需求流量",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "supply_mode": {
+   "label": "P-102 模式",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "supply_pressure": {
+   "label": "供水压力",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "tank_level": {
+   "label": "TK-101 液位",
+   "srcs": [
+    "screens"
+   ]
+  }
+ },
+ "pv_model": {
+  "ac_total_kw": {
+   "label": "逆变器交流总功率",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model",
+    "screens"
+   ],
+   "unit": "kW"
+  },
+  "active_in": {
+   "label": "当前输入（0 市电/240 断开）",
+   "max": 240,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": ""
+  },
+  "ambient": {
+   "label": "环境温度",
+   "max": 60,
+   "min": -20,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model"
+   ],
+   "unit": "°C"
+  },
+  "aux_kw": {
+   "label": "厂用电",
+   "max": 20,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "bat_state": {
+   "label": "电池状态（0 空闲/1 充电/2 放电）",
+   "max": 2,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "battery_i": {
+   "label": "电池电流（+充电）",
+   "max": 300,
+   "min": -300,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "A"
+  },
+  "battery_power_w": {
+   "label": "电池功率（+充电/−放电）",
+   "max": 20000,
+   "min": -20000,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "W"
+  },
+  "battery_v": {
+   "label": "电池电压",
+   "max": 60,
+   "min": 40,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "bms_temp": {
+   "label": "BMS 温度",
+   "max": 80,
+   "min": -20,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "°C"
+  },
+  "cell_temp": {
+   "label": "组件温度",
+   "max": 100,
+   "min": -20,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model",
+    "screens"
+   ],
+   "unit": "°C"
+  },
+  "dc_total_kw": {
+   "label": "阵列直流总功率",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "energy_export": {
+   "label": "今日上网电量",
+   "max": 500,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model"
+   ],
+   "unit": "MWh"
+  },
+  "energy_today": {
+   "dec": 0,
+   "label": "今日发电量",
+   "max": 6000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model",
+    "screens"
+   ],
+   "unit": "kWh"
+  },
+  "ess_online": {
+   "bool": true,
+   "label": "储能系统在线",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": ""
+  },
+  "grid_hz": {
+   "label": "电网频率",
+   "max": 55,
+   "min": 45,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model"
+   ],
+   "unit": "Hz"
+  },
+  "grid_import_kw": {
+   "label": "购电功率",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "grid_kw": {
+   "label": "上网功率",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model",
+    "screens"
+   ],
+   "unit": "kW"
+  },
+  "grid_v": {
+   "label": "并网点电压",
+   "max": 440,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model"
+   ],
+   "unit": "V"
+  },
+  "inv1_dc_kw": {
+   "label": "1# 逆变器 DC 功率",
+   "max": 125,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv1_energy_today": {
+   "label": "1# 逆变器今日电量",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kWh"
+  },
+  "inv1_fault": {
+   "bool": true,
+   "label": "1# 逆变器故障",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv1_idc": {
+   "label": "1# 逆变器直流电流",
+   "max": 250,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "A"
+  },
+  "inv1_kw": {
+   "label": "1# 逆变器 AC 功率",
+   "max": 115,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv1_load_status": {
+   "bool": true,
+   "label": "1# 逆变器运行",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv1_temp": {
+   "label": "1# 逆变器温度",
+   "max": 100,
+   "min": -20,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "°C"
+  },
+  "inv1_vac": {
+   "label": "1# 逆变器交流电压",
+   "max": 440,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv1_vdc": {
+   "label": "1# 逆变器直流电压",
+   "max": 900,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv2_dc_kw": {
+   "label": "2# 逆变器 DC 功率",
+   "max": 125,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv2_energy_today": {
+   "label": "2# 逆变器今日电量",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kWh"
+  },
+  "inv2_fault": {
+   "bool": true,
+   "label": "2# 逆变器故障",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv2_idc": {
+   "label": "2# 逆变器直流电流",
+   "max": 250,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "A"
+  },
+  "inv2_kw": {
+   "label": "2# 逆变器 AC 功率",
+   "max": 115,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv2_load_status": {
+   "bool": true,
+   "label": "2# 逆变器运行",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv2_temp": {
+   "label": "2# 逆变器温度",
+   "max": 100,
+   "min": -20,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "°C"
+  },
+  "inv2_vac": {
+   "label": "2# 逆变器交流电压",
+   "max": 440,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv2_vdc": {
+   "label": "2# 逆变器直流电压",
+   "max": 900,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv3_dc_kw": {
+   "label": "3# 逆变器 DC 功率",
+   "max": 125,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv3_energy_today": {
+   "label": "3# 逆变器今日电量",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kWh"
+  },
+  "inv3_fault": {
+   "bool": true,
+   "label": "3# 逆变器故障",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv3_idc": {
+   "label": "3# 逆变器直流电流",
+   "max": 250,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "A"
+  },
+  "inv3_kw": {
+   "label": "3# 逆变器 AC 功率",
+   "max": 115,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv3_load_status": {
+   "bool": true,
+   "label": "3# 逆变器运行",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv3_temp": {
+   "label": "3# 逆变器温度",
+   "max": 100,
+   "min": -20,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "°C"
+  },
+  "inv3_vac": {
+   "label": "3# 逆变器交流电压",
+   "max": 440,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv3_vdc": {
+   "label": "3# 逆变器直流电压",
+   "max": 900,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv4_dc_kw": {
+   "label": "4# 逆变器 DC 功率",
+   "max": 125,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv4_energy_today": {
+   "label": "4# 逆变器今日电量",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kWh"
+  },
+  "inv4_fault": {
+   "bool": true,
+   "label": "4# 逆变器故障",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv4_idc": {
+   "label": "4# 逆变器直流电流",
+   "max": 250,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "A"
+  },
+  "inv4_kw": {
+   "label": "4# 逆变器 AC 功率",
+   "max": 115,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv4_load_status": {
+   "bool": true,
+   "label": "4# 逆变器运行",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv4_temp": {
+   "label": "4# 逆变器温度",
+   "max": 100,
+   "min": -20,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "°C"
+  },
+  "inv4_vac": {
+   "label": "4# 逆变器交流电压",
+   "max": 440,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv4_vdc": {
+   "label": "4# 逆变器直流电压",
+   "max": 900,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv5_dc_kw": {
+   "label": "5# 逆变器 DC 功率",
+   "max": 125,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv5_energy_today": {
+   "label": "5# 逆变器今日电量",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kWh"
+  },
+  "inv5_fault": {
+   "bool": true,
+   "label": "5# 逆变器故障",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv5_idc": {
+   "label": "5# 逆变器直流电流",
+   "max": 250,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "A"
+  },
+  "inv5_kw": {
+   "label": "5# 逆变器 AC 功率",
+   "max": 115,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv5_load_status": {
+   "bool": true,
+   "label": "5# 逆变器运行",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv5_temp": {
+   "label": "5# 逆变器温度",
+   "max": 100,
+   "min": -20,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "°C"
+  },
+  "inv5_vac": {
+   "label": "5# 逆变器交流电压",
+   "max": 440,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv5_vdc": {
+   "label": "5# 逆变器直流电压",
+   "max": 900,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv6_dc_kw": {
+   "label": "6# 逆变器 DC 功率",
+   "max": 125,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv6_energy_today": {
+   "label": "6# 逆变器今日电量",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kWh"
+  },
+  "inv6_fault": {
+   "bool": true,
+   "label": "6# 逆变器故障",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv6_idc": {
+   "label": "6# 逆变器直流电流",
+   "max": 250,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "A"
+  },
+  "inv6_kw": {
+   "label": "6# 逆变器 AC 功率",
+   "max": 115,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv6_load_status": {
+   "bool": true,
+   "label": "6# 逆变器运行",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv6_temp": {
+   "label": "6# 逆变器温度",
+   "max": 100,
+   "min": -20,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "°C"
+  },
+  "inv6_vac": {
+   "label": "6# 逆变器交流电压",
+   "max": 440,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv6_vdc": {
+   "label": "6# 逆变器直流电压",
+   "max": 900,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv7_dc_kw": {
+   "label": "7# 逆变器 DC 功率",
+   "max": 125,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv7_energy_today": {
+   "label": "7# 逆变器今日电量",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kWh"
+  },
+  "inv7_fault": {
+   "bool": true,
+   "label": "7# 逆变器故障",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv7_idc": {
+   "label": "7# 逆变器直流电流",
+   "max": 250,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "A"
+  },
+  "inv7_kw": {
+   "label": "7# 逆变器 AC 功率",
+   "max": 115,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv7_load_status": {
+   "bool": true,
+   "label": "7# 逆变器运行",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv7_temp": {
+   "label": "7# 逆变器温度",
+   "max": 100,
+   "min": -20,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "°C"
+  },
+  "inv7_vac": {
+   "label": "7# 逆变器交流电压",
+   "max": 440,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv7_vdc": {
+   "label": "7# 逆变器直流电压",
+   "max": 900,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv8_dc_kw": {
+   "label": "8# 逆变器 DC 功率",
+   "max": 125,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv8_energy_today": {
+   "label": "8# 逆变器今日电量",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kWh"
+  },
+  "inv8_fault": {
+   "bool": true,
+   "label": "8# 逆变器故障",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv8_idc": {
+   "label": "8# 逆变器直流电流",
+   "max": 250,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "A"
+  },
+  "inv8_kw": {
+   "label": "8# 逆变器 AC 功率",
+   "max": 115,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "inv8_load_status": {
+   "bool": true,
+   "label": "8# 逆变器运行",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "inv8_temp": {
+   "label": "8# 逆变器温度",
+   "max": 100,
+   "min": -20,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "°C"
+  },
+  "inv8_vac": {
+   "label": "8# 逆变器交流电压",
+   "max": 440,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "inv8_vdc": {
+   "label": "8# 逆变器直流电压",
+   "max": 900,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "V"
+  },
+  "irradiance": {
+   "dec": 0,
+   "label": "板面辐照度",
+   "max": 1200,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model",
+    "screens"
+   ],
+   "unit": "W/m²"
+  },
+  "out_p1": {
+   "label": "AC 输出 L1",
+   "max": 5000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "W"
+  },
+  "out_p2": {
+   "label": "AC 输出 L2",
+   "max": 5000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "W"
+  },
+  "out_p3": {
+   "label": "AC 输出 L3",
+   "max": 5000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "W"
+  },
+  "pr": {
+   "dec": 1,
+   "label": "性能比 PR",
+   "max": 100,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model",
+    "screens"
+   ],
+   "unit": "%"
+  },
+  "pv_total_kw": {
+   "label": "站点功率（兼容别名）",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "kW"
+  },
+  "soc": {
+   "label": "储能 SOC",
+   "max": 100,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model",
+    "screens"
+   ],
+   "unit": "%"
+  },
+  "soh": {
+   "label": "电池 SoH",
+   "max": 100,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts"
+   ],
+   "unit": "%"
+  },
+  "station_kw": {
+   "dec": 0,
+   "label": "站点交流功率（扣厂用电）",
+   "max": 1000,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model",
+    "screens"
+   ],
+   "unit": "kW"
+  },
+  "vebus_state": {
+   "label": "VE.Bus 状态",
+   "max": 9,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@pv_model",
+    "screens"
+   ],
+   "unit": ""
+  }
+ },
+ "vsd_model": {
+  "flow": {
+   "dec": 0,
+   "label": "流量",
+   "max": 100,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@vsd_model",
+    "screens"
+   ],
+   "unit": "m³/h"
+  },
+  "kw": {
+   "dec": 1,
+   "label": "有功功率",
+   "max": 115,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "pmField()@vsd_model",
+    "screens"
+   ],
+   "unit": "kW"
+  },
+  "lvl": {
+   "label": "吸水池液位",
+   "srcs": [
+    "pmField()@vsd_model",
+    "screens"
+   ]
+  },
+  "p1_amp": {
+   "label": "P-01 电流高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "p1_fault": {
+   "label": "P-01 跳闸",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "p1_hz": {
+   "srcs": [
+    "pmField()@vsd_model"
+   ],
+   "unit": "Hz"
+  },
+  "p1_temp": {
+   "label": "P-01 散热器高温",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "p2_amp": {
+   "label": "P-02 电流高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "p2_fault": {
+   "label": "P-02 跳闸",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "p2_hz": {
+   "srcs": [
+    "pmField()@vsd_model"
+   ],
+   "unit": "Hz"
+  },
+  "p3_amp": {
+   "label": "P-03 电流高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "p3_fault": {
+   "label": "P-03 跳闸",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "p3_hz": {
+   "srcs": [
+    "pmField()@vsd_model"
+   ],
+   "unit": "Hz"
+  },
+  "p3_temp": {
+   "label": "P-03 散热器高温",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "p4_amp": {
+   "label": "P-04 电流高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "p4_fault": {
+   "label": "P-04 跳闸",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "pd": {
+   "dec": 2,
+   "label": "出口压力",
+   "srcs": [
+    "pmField()@vsd_model",
+    "screens"
+   ],
+   "unit": "bar"
+  },
+  "ps": {
+   "label": "PT-01 吸入压力",
+   "srcs": [
+    "pmField()@vsd_model",
+    "screens"
+   ]
+  },
+  "sec": {
+   "dec": 3,
+   "label": "单位能耗",
+   "srcs": [
+    "pmField()@vsd_model",
+    "screens"
+   ]
+  }
+ },
+ "wtp": {
+  "air_blower_run": {
+   "label": "罗茨鼓风机",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "bus_voltage": {
+   "label": "母线电压",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "chlorine_residual": {
+   "label": "余氯低",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "cl2_pump_run": {
+   "label": "计量泵",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "clarifier_rake_run": {
+   "label": "澄清池",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "clarifier_turbidity": {
+   "label": "澄清出水浊度",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "clearwell_level": {
+   "label": "清水池液位高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "coag_pump_run": {
+   "label": "计量泵",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "distribution_pressure": {
+   "label": "输配压力",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "energy_kwh": {
+   "label": "累计电能",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "fcv201_pos": {
+   "label": "滤后阀开度",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "filter1_backwash": {
+   "label": "重力滤池",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "filter1_headloss": {
+   "label": "重力滤池",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "filter2_backwash": {
+   "label": "重力滤池",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "filter2_headloss": {
+   "label": "重力滤池",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "filter3_backwash": {
+   "label": "重力滤池",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "filter3_headloss": {
+   "label": "重力滤池",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "filtered_flow": {
+   "label": "滤后流量",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "flash_mixer_run": {
+   "label": "搅拌器",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "intake_flow": {
+   "label": "进水流量",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "output_flow": {
+   "label": "流量计",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "p101b_fault": {
+   "label": "P-101B 跳闸",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "p301a_speed": {
+   "label": "P-501A 变频速度",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "power_factor": {
+   "label": "功率因数",
+   "max": 1,
+   "min": 0,
+   "srcs": [
+    "iot-catalog.ts",
+    "screens"
+   ],
+   "unit": ""
+  },
+  "power_kw": {
+   "label": "全厂功率",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "raw_tank_level": {
+   "label": "原水池液位高",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "raw_turbidity": {
+   "label": "浊度 AT-102",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "treated_ph": {
+   "label": "出水 pH",
+   "srcs": [
+    "screens"
+   ]
+  },
+  "treated_turbidity": {
+   "label": "出水浊度",
+   "srcs": [
+    "screens"
+   ]
+  }
+ }
+}

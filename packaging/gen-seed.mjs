@@ -103,6 +103,28 @@ for (const [slug, build] of Object.entries(builders)) {
 }
 
 const plan = JSON.parse(readFileSync(planPath, 'utf8'))
+// 点位语义（packaging/extract-point-meta.py 的产物）：desc ← label，unit 原样。
+// rs-iot TagTemplate 支持 desc/unit（model/types.rs TagTemplate），灌库后 MCP rsiot_list_effective_tags /
+// REST GET /api/v1/tags 可见——Agent 生成画面时直接拿到中文名与单位，不必从压缩 JS 考古。
+// 缺语义的点位 desc/unit 留空（不猜）；来源与覆盖统计见 packaging/generated/point-meta.json。
+let pointMeta = {}
+try {
+  pointMeta = JSON.parse(readFileSync(new URL('./generated/point-meta.json', import.meta.url), 'utf8'))
+} catch {
+  console.error('提示：缺 packaging/generated/point-meta.json（跑 packaging/extract-point-meta.py 生成）——点位 desc/unit 将为空')
+}
+let merged = 0
+for (const model of plan.models) {
+  const devid = model.model_id.replace(/^nine-/, '')
+  const meta = pointMeta[devid] ?? {}
+  for (const tag of model.tags) {
+    const pm = meta[tag.name]
+    if (pm?.label) { tag.desc = pm.label; merged++ }
+    if (pm?.unit) tag.unit = pm.unit
+    // 注：min/max/dec 不是 rs-iot TagTemplate 合法键（devmodel 校验 ^x_ 前缀拒收），不下发
+  }
+}
+console.log(`point-meta: ${merged} 个点位带 desc（来自 hmi-studio-v2 目录与画面生成器提取）`)
 const manifest = {
   name: 'ninescreen',
   title: 'HMI 九屏行业场景演示（7 因果设备覆盖 9 屏；Modbus TCP / OPC UA / IEC 60870-5-104 从站）',
