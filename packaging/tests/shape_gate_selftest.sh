@@ -143,10 +143,14 @@ expect_reject "缺便携标记" "portable.marker 缺失" "缺 portable.marker"
 if [[ -n "$ADAPTER_EXE_ICON" && -f "$PKG/$ADAPTER_ROOT_EXE$EXT" && -f "$ROOT/src-tauri/icons/icon.ico" ]]; then
   mkdir -p "$TMP/alt/$ADAPTER_ID"
   sed 's#^exe_icon = .*#exe_icon = "repo:src-tauri/icons/icon.ico"#' "$MANIFEST" > "$TMP/alt/$ADAPTER_ID/adapter.toml"
+  # 清单里的二进制可能靠 build.sh 产出，adapter.py 会检查它存在；把适配包目录里的钩子一起带上
+  cp "$ROOT/adapters/$ADAPTER_ID/"*.sh "$TMP/alt/$ADAPTER_ID/" 2>/dev/null || true
   if cmp -s "$TMP/alt/$ADAPTER_ID/adapter.toml" "$MANIFEST"; then
     echo "FAIL exe 图标不符：替换 exe_icon 的 sed 未生效" >&2; FAILED=$((FAILED + 1))
   else
-    HOST_CTL="$HOST_CTL" bash "$GATE" --platform "$PLATFORM" --manifest "$TMP/alt/$ADAPTER_ID/adapter.toml" "$TMP/copy" >"$TMP/out" 2>&1; rc=$?
+    # 这个用例**预期门禁失败**：必须用 `|| rc=$?` 豁免 set -e，否则脚本在预期失败处被终止（2026-12-30 踩到）
+    rc=0
+    HOST_CTL="$HOST_CTL" bash "$GATE" --platform "$PLATFORM" --manifest "$TMP/alt/$ADAPTER_ID/adapter.toml" "$TMP/copy" >"$TMP/out" 2>&1 || rc=$?
     if [[ "$rc" -ne 0 ]] && grep -qE '图标.*不一致' "$TMP/out"; then
       echo "ok   exe 图标不符：门禁拒绝（期望基座图标、exe 内是适配包图标）"; PASS=$((PASS + 1))
     else

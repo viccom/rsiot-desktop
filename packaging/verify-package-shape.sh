@@ -35,7 +35,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/packaging/common.sh"
 WORKSPACE="${RSIOT_WORKSPACE:-$(desktop_workspace_root "$ROOT")}"
 HOST_CTL="${HOST_CTL:-}"
-eval "$(python3 "$ROOT/packaging/adapter.py" "$MANIFEST" --platform "$PLATFORM" --root "$ROOT" --workspace "$WORKSPACE")" || exit 2
+ADAPTER_SH="$(python3 "$ROOT/packaging/adapter.py" "$MANIFEST" --platform "$PLATFORM" --root "$ROOT" --workspace "$WORKSPACE")" || exit 2
+eval "$ADAPTER_SH"
 
 fail=0
 ok() { echo "ok   $*"; }
