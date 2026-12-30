@@ -49,6 +49,9 @@ show_exit = true
 [shell.labels]                # 顶栏/托盘文案覆盖（缺省有通用文案）
 start = "启动"
 stop = "停止全部"
+[shell.splash]                # 冷启动引导页品牌化（引导页行为/清单/真进度见 docs/guide-portable-packages.md §9.4）
+accent = "#3b82f6"            # 主色：进度条/就绪点/按钮
+# background = "#0f141a"      # 可选：页面背景（CSS background 简写）
 
 [[services]]                  # 任意被托管进程：program/args/cwd/env/depends_on/health/...
 id = "backend"

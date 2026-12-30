@@ -151,6 +151,10 @@ show_exit = true
 start = "启动演示"
 stop = "停止全部"
 
+[shell.splash]                # 可选：冷启动引导页品牌化（见 §9.4）
+accent = "#16a394"            # 主色（CSS 颜色）：进度条 / 就绪点 / 按钮
+# background = "#0f141a"      # 背景（CSS background 简写，可渐变）；缺省用内置深色主题
+
 [catalog.mybackend]           # 服务模板（D9）
 program = "bin/mybackend"     # 相对 console.toml；Windows 上 .exe 自动互补
 args = ["--port", "21200"]
@@ -467,6 +471,39 @@ Windows 真机按同一份 `smoke.sh` 的清单逐条验。
 
 `adapter.toml` 的 `root_exe` 就是包根壳的文件名（如 `simv2-desktop` → `simv2-desktop.exe`）。
 壳按自身所在目录找 `console.toml`，改名无副作用；同一个壳源码可服务多个包而互相区分。
+
+### 9.4 冷启动引导页（splash）
+
+双击壳后、后台服务还没就绪时显示的页面就是**引导页**（`webapp-host/assets/shell/bootstrap.*`，
+Tauri 按 `frontendDist` 编译期内嵌进壳 exe）。它不是装饰：宿主本身要被它拉起来，冷启动必须
+有一页不依赖宿主的界面。就绪后由 Rust `enter_shell` 导航到外壳页（§10 之外的 `/__shell`）。
+
+引导页显示什么（数据全部来自壳内 IPC `snapshot` / `services_status` / `task_state_cmd`，
+与 `rsiotctl` 同一内核，2026-12-30 版）：
+
+| 元素 | 来源 |
+|---|---|
+| 标题 + logo | `[app].title`；logo 取**包内** `shell/icon.ico`（相对加载，无则隐藏）——把图标放 `shell/` 载荷里即可换 |
+| 服务清单逐项点亮 | `services_status`：每个 `required=true` 服务一行，`starting`（蓝点脉冲）→ `ready`（绿点）→ `failed`（红点），行尾显示该服务**最近一条日志**（`log_tail`） |
+| 真百分比进度条 | 就绪数 / 必需数（`required=false` 的可选服务不进清单，也不作为放行门槛） |
+| 步骤文字 | 编排任务实时消息（如 `hook:rsiot-seed ninescreen：模型 7 新建…`——钩子进度行会原样上屏） |
+| 失败与重试 | 任务失败显示原因 + 「启动服务」按钮；`auto_start = false` 且后端未全绿时同样停在引导页等手点 |
+
+定制空间（全部是 console.toml 配置，改完重启壳即生效）：
+
+```toml
+[shell.splash]
+accent = "#16a394"       # 品牌主色：进度条、就绪点、按钮（CSS 颜色值）
+background = "#0f141a"   # 可选：整页背景（CSS background 简写，支持渐变）
+```
+
+- 缺省 = 内置深色主题（蓝 `#3b82f6`）；非法值被浏览器忽略、回落内置——配置写错不会白屏。
+- 引导页**结构是共享的**（同一个壳二进制）：每个包不同的只有上面这些值 + `[app].title`
+  + 可选 `shell/icon.ico`。要更深的定制（版式变体、启动插画动画）属于改基座资产
+  （`bootstrap.*` 三件套 + 重编壳），引导页的状态机（start/轮询/代际/有界重试）是
+  2026-12-29 实测修正过的，动视觉别动它——e2e 护栏：`webapp-host/tests/e2e/bootstrap.mjs`。
+- 就绪门槛的已知坑（2026-12-29 复盘）：判定 = **全部必需服务健康**，不是只看宿主——
+  「host 活着、核心已死」的半存活态必须被拦在引导页补起，否则进页面 502。
 
 ---
 
