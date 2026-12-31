@@ -1,0 +1,9 @@
+# Windows 便携包静态 CRT：x86_64-pc-windows-msvc 目标静态链接 MSVC C 运行库，
+# 产物（rsiotctl / webapp-host / Tauri 壳 rsiot-desktop）不再依赖
+# VCRUNTIME140.dll / api-ms-win-crt-*（UCRT 分发件）。
+# 只作用于该交叉目标，不影响 Linux host 编译与打包，也不影响其它 target。
+# 背景：见 rs-iot/.cargo/config.toml 与 rsiot-desktop/docs/guide-portable-packages.md。
+# 验收（构建机）：对包内每个 exe 跑
+#   objdump -p <exe> | grep -E 'VCRUNTIME140|api-ms-win-crt'  应为空。
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

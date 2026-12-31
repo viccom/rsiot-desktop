@@ -5,9 +5,12 @@
 # 只属于 rs-iot 的逻辑都在同目录的钩子里（build.sh 构建 rsiot-init，verify.sh 做本包专属门禁）。
 #
 # 输入二进制取自各仓现成的构建产物，可用环境变量改指别处：
-#   RSIOT_BIN       rs-iot 核心。Windows 全功能档的构建命令（产物 42 MB，含 Chronix 历史与 15 个插件）：
+#   RSIOT_BIN       rs-iot 核心。Windows 演示档的构建命令（产物 ~42 MB，15 个插件，**不含** Chronix 历史；
+#                     2026-12-31 核验：基线产物 bin/rs-iot.exe（3e5969e2…）`strings` 零 chronix 标记，旧注释
+#                     「含 Chronix 历史」为误记——演示包从未带过 history；带上 history 实测膨胀到 ~150 MB
+#                     （crt-static 档），与九屏演示形态无关且拖累 zip）：
 #                     cargo xwin build --release --target x86_64-pc-windows-msvc \
-#                       --target-dir target/xwin-full --features "history,proto-extra,ethercat,s7,eip"
+#                       --target-dir target/xwin-full --features "proto-extra,ethercat,s7,eip"
 #                   用独立 target 目录，是为了不被其它 feature 档的同名产物覆盖（交付字节要可追溯）。
 #   SIMULATOR_BIN   协议仿真器（TCP 从站全量档，feature 面见 [simulator].features）；缺省则本包不带仿真器
 #   SIMULATOR_REPO  simulator-v2 仓位置（取 commit 与 examples/ 演示模型）
